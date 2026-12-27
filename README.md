@@ -1,7 +1,8 @@
 # Manuscript Search
 
-Semantic search over ~50 million scientific abstracts and trial registrations
-(PubMed, bioRxiv, medRxiv, arXiv, ClinicalTrials.gov) —
+Semantic search over ~50 million scientific abstracts, trial registrations, grants,
+protein structures and datasets (PubMed, bioRxiv, medRxiv, arXiv, ClinicalTrials.gov,
+PDB/EMDB, NCBI GEO and research funders) —
 [manuscript-search.org](https://manuscript-search.org). Describe a finding
 or paste an abstract; papers are ranked by meaning, not keywords.
 
@@ -72,9 +73,25 @@ Local stdio bridge (for clients without remote MCP support):
   "env": {"MSS_API_KEY": "<key>"}}}}
 ```
 Tools: `search_papers(query, top_k, start_date, end_date, sources, include_abstracts)`
-(sources: PubMed, BioRxiv, MedRxiv, arXiv, ClinicalTrials, Preprints, OpenAlex, Grants),
+(sources: PubMed, BioRxiv, MedRxiv, arXiv, ClinicalTrials, Preprints, OpenAlex, Grants, Structures, GEO),
 `find_similar(paper_refs, …)`, `find_papers_like(paper_ids, …)`,
 `get_citations(paper, direction)` and `database_info()`.
+
+## Structures, datasets, grants
+
+| Source | What | Script (`update_database/`) |
+|---|---|---|
+| `Structures` | PDB entries and EMDB maps, one row per study; filters by method and resolution; finds entries by id (`8UT2`, `EMD-42356`) | `structures_update.py` |
+| `GEO` | NCBI GEO series | `geo_update.py` |
+| `Grants` | NIH RePORTER; NSF, European Commission (CORDIS), UKRI, Swiss National Science Foundation | `nih_grants_update.py`, `funders_update.py` |
+| `ClinicalTrials` | ClinicalTrials.gov; EU trials (CTIS) that are not registered there | `clinicaltrials_update.py`, `ctis_update.py` |
+
+Grants, Structures and GEO are searched only when chosen. `eval/structures_vs_rcsb.py`
+compares the structure search with RCSB's own (24 questions, relevant studies among the
+first ten): 8.0 vs 1.5 for plain-language questions, 9.4 vs 8.0 for expert keywords.
+
+Weekly jobs run every day through `run_weekly.py`, which does nothing once a run of the
+week has succeeded; a failed or missed run is therefore repeated the next day.
 
 ## Machine-specific settings
 
@@ -88,6 +105,7 @@ code. They are read from environment variables, or from `~/.config/mss/paths.env
 | `MSS_DATA_ROOT` | `update_database/`, `map/` | `./data` in the repository |
 | `MSS_MAP_WORK` | `map/` | `$MSS_DATA_ROOT/map_work` |
 | `MSS_PIPELINE_CONFIG` | PubMed and bioRxiv/medRxiv download scripts | `config_mss.yaml` in the repository |
+| `MSS_DOWNLOAD_CACHE` | raw downloads of the newer sources | `~/.cache/mss` |
 | `MSS_CONTACT_EMAIL` | Crossref / API polite-pool headers | none sent |
 | `MSS_RERANKER_DIR` | `reranker.py` | `./models/medcpt-ce-int8` in the repository |
 

@@ -16,7 +16,7 @@ import streamlit as st
 
 import backend_client
 import citations
-from ui_components import SOURCE_NAMES, _e, _safe_url
+from ui_components import SCOPES, SOURCE_NAMES, _e, _safe_url, scope_for
 
 HISTORY_MAX = 100
 
@@ -137,12 +137,13 @@ def render_settings():
 # Search history
 # ---------------------------------------------------------------------------
 
-def add_history(query: str, sources, start_date, end_date, n_results: int):
+def add_history(query: str, sources, start_date, end_date, n_results: int, method=None, resolution=None):
     p = prefs()
     if st.session_state.get("prefs") is None or not p.get("history_on", True) or not query:
         return
     entry = {"q": query[:2000], "sources": list(sources or []), "start": start_date, "end": end_date,
              "n": int(n_results), "t": datetime.now().isoformat(timespec="minutes")}
+    entry.update({k: v for k, v in (("method", method), ("res", resolution)) if v})
     history = [e for e in p.get("history", []) if e.get("q") != entry["q"]]
     p["history"] = [entry] + history[:HISTORY_MAX - 1]
     _save()
@@ -152,7 +153,11 @@ def _run_again(entry: dict):
     """on_click: put a saved search back into the form and run it."""
     st.session_state["query_text"] = entry.get("q", "")
     if entry.get("sources"):
-        st.session_state["sources_sel"] = entry["sources"]
+        scope = scope_for(entry["sources"])
+        st.session_state["scope"] = scope
+        st.session_state["sources_sel"] = [s for s in entry["sources"] if s in SCOPES[scope]]
+    st.session_state["structure_method"] = entry.get("method") or "Any method"
+    st.session_state["max_resolution"] = entry.get("res")
     has_dates = bool(entry.get("start") or entry.get("end"))
     st.session_state["date_filter_toggle"] = has_dates
     if has_dates:

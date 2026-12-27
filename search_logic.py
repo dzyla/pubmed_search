@@ -22,7 +22,8 @@ LOGGER = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Module-level constants
 # ---------------------------------------------------------------------------
-_SOURCE_NAMES = ("PubMed", "BioRxiv", "MedRxiv", "arXiv", "ClinicalTrials", "Preprints", "Grants", "OpenAlex")
+_SOURCE_NAMES = ("PubMed", "BioRxiv", "MedRxiv", "arXiv", "ClinicalTrials", "Preprints", "Grants", "OpenAlex",
+                 "Structures", "GEO")
 _PREPRINT_DOI_PREFIXES = ("10.1101/", "10.64898/")     # bioRxiv/medRxiv (old and new prefix)
 
 # ---------------------------------------------------------------------------
@@ -393,6 +394,7 @@ class ChunkedSearcher:
         self.int8_dir = config.get("int8_directory") or int8_codes.int8_dir(self.embeddings_dir)
         self._int8_files = _Int8Files(self.int8_dir, _INT8_MAX_OPEN)
         self._dates: dict = {}          # parquet path -> (int16 days since 1970 per row, file signature)
+        self._structure_columns: dict = {}      # parquet path -> (methods, resolutions, signature)
         self.was_updated = False
 
         self._ensure_chunks_exist()
@@ -598,6 +600,30 @@ class ChunkedSearcher:
             if outliers:
                 for j in np.flatnonzero(out[pos] == _DATE_OUT_OF_RANGE):
                     out[pos[j]] = outliers.get(int(rows[j]), NO_DATE)
+        return out
+
+    def structures_match(self, gids, method=None, max_resolution=None) -> np.ndarray:
+        """True per global row id when the study used `method` and its best resolution is at
+        most `max_resolution` Å (Structures only; the two columns are small and kept in RAM)."""
+        import pyarrow.parquet as pq
+        out = np.zeros(len(gids), dtype=bool)
+        for stem, (pos, rows) in self._rows_by_stem(gids).items():
+            path = self._parquet_path(stem)
+            st = os.stat(path)
+            sig = (st.st_mtime_ns, st.st_size)
+            entry = self._structure_columns.get(path)
+            if entry is None or entry[2] != sig:
+                t = pq.read_table(path, columns=["method", "resolution"]).to_pandas()
+                entry = (t["method"].fillna("").to_numpy(), t["resolution"].to_numpy(dtype=np.float32), sig)
+                self._structure_columns[path] = entry
+            methods, resolutions, _ = entry
+            valid = rows < len(methods)
+            keep = np.ones(int(valid.sum()), dtype=bool)
+            if method:
+                keep &= np.array([method in m.split("; ") for m in methods[rows[valid]]], dtype=bool)
+            if max_resolution:
+                keep &= np.nan_to_num(resolutions[rows[valid]], nan=np.inf) <= max_resolution + 1e-4
+            out[pos[valid]] = keep
         return out
 
     def load_all_dates(self):
@@ -1355,7 +1381,12 @@ RESULT_COLUMNS = [
     # other preprint servers
     "published_pmid", "license",
     # NIH grants
-    "grant_id", "appl_id", "ic", "activity_code", "organization", "fiscal_year",
+    "grant_id", "appl_id", "ic", "activity_code", "organization", "fiscal_year", "funder", "grant_url",
+    # PDB/EMDB structures (one row per study)
+    "structure_id", "pdb_ids", "emdb_ids", "method", "resolution", "organism", "ligands",
+    "citation_doi", "citation_pmid",
+    # GEO datasets
+    "geo_id", "data_type", "n_samples",
     "corpus_id",   # global row id; within PubMed, a larger id = a newer record version
     "matched_terms",   # identifier tokens of the query found in this document
 ]
@@ -1400,6 +1431,9 @@ def _newer_version(row: dict, kept: dict) -> bool:
         return False
 
 
+_NOT_PAPERS = {"ClinicalTrials", "Grants", "Structures", "GEO"}
+
+
 def _add_or_merge(rows: list, seen: dict, row: dict) -> bool:
     """
     Appends row to rows unless it duplicates one already kept (same DOI, or same
@@ -1409,9 +1443,9 @@ def _add_or_merge(rows: list, seen: dict, row: dict) -> bool:
     version is kept in the better-ranked slot and the preprint DOI is recorded
     on it as preprint_doi. Returns True if appended.
     """
-    # Trials and grants have no DOI; their registry / project number identifies them.
+    # Trials, grants, structures and datasets have no DOI; their registry number identifies them.
     doi = (_norm_doi(row.get("doi")) or str(row.get("nct_id") or "").strip().lower()
-           or (f"grant:{row['grant_id']}".lower() if row.get("grant_id") else ""))
+           or next((f"{kind}:{row[kind]}".lower() for kind in ("grant_id", "structure_id", "geo_id") if row.get(kind)), ""))
     published = _norm_doi(row.get("published_doi"))
     title = str(row.get("title") or "").strip().lower()
     title_key = _title_key(title)
@@ -1425,7 +1459,10 @@ def _add_or_merge(rows: list, seen: dict, row: dict) -> bool:
     same_work_by_title = False
     if existing is None and title_key and f"t:{title_key}" in seen:
         candidate = seen[f"t:{title_key}"]
-        if _is_preprint(rows[candidate]) != _is_preprint(row):
+        # Only papers have a preprint and a journal version: a structure or dataset named like a
+        # preprint is a record of its own.
+        if (_is_preprint(rows[candidate]) != _is_preprint(row)
+                and not {rows[candidate].get("source"), row.get("source")} & _NOT_PAPERS):
             existing, same_work_by_title = candidate, True
 
     if existing is not None:
@@ -1486,11 +1523,12 @@ def rescore_with_float_query(query_float, codes) -> np.ndarray:
 
 def combined_search_orchestrator(
     query_packed, configs, top_k, start_date=None, end_date=None, use_high_quality=False,
-    query_float=None, query_text=None, exclude=None,
+    query_float=None, query_text=None, exclude=None, structure_filter=None,
 ):
     """
     Orchestrates search across all sources with live deduplication.
     `exclude`: (source, corpus_id) pairs left out before any row is fetched.
+    `structure_filter`: (method or None, max resolution or None), applied to Structures only.
 
     Optimisations vs. original:
     - Uses module-level ChunkedSearcher cache (no repeated metadata JSON reads / globs).
@@ -1504,7 +1542,7 @@ def combined_search_orchestrator(
         tuple(cfg.get("chunk_dir") for cfg in configs if cfg),
         top_k, start_date, end_date, bool(use_high_quality),
         tuple(sorted(identifier_tokens(query_text))) if query_text else (),
-        tuple(sorted(exclude)) if exclude else (),
+        tuple(sorted(exclude)) if exclude else (), structure_filter,
     )
     with _RESULT_CACHE_LOCK:
         cache_key += (_INDEX_GENERATION,)
@@ -1517,7 +1555,7 @@ def combined_search_orchestrator(
             return out
 
     result_df = _run_search(query_packed, configs, top_k, start_date, end_date,
-                            use_high_quality, query_float, query_text, exclude)
+                            use_high_quality, query_float, query_text, exclude, structure_filter)
 
     with _RESULT_CACHE_LOCK:
         if cache_key[-1] == _INDEX_GENERATION and not result_df.empty:
@@ -1660,7 +1698,7 @@ def _candidate_batches(candidates, batch_size, date_filter, searchers, screened=
 
 
 def _run_search(query_packed, configs, top_k, start_date, end_date, use_high_quality, query_float,
-                query_text=None, exclude=None):
+                query_text=None, exclude=None, structure_filter=None):
     """The uncached search behind combined_search_orchestrator."""
     tm = {"cache": 0}                     # stage timings (s), logged by search_api.run_search
     t_stage = time.perf_counter()
@@ -1698,8 +1736,9 @@ def _run_search(query_packed, configs, top_k, start_date, end_date, use_high_qua
         searcher = get_or_create_searcher(config)
         if searcher.data_problem:
             return source_name, searcher, []
+        filtered = source_name == "Structures" and structure_filter
         candidates = searcher.find_candidates_raw(
-            query_packed, limit=raw_retrieval_limit, query_float=query_float
+            query_packed, limit=raw_retrieval_limit * (4 if filtered else 1), query_float=query_float
         )
         if token_hashes:
             by_id = {c["corpus_id"]: c for c in candidates}
@@ -1711,6 +1750,9 @@ def _run_search(query_packed, configs, top_k, start_date, end_date, use_high_qua
                     if e["score"] > c["score"]:
                         c["score"], c["boost"] = e["score"], e["boost"]
                     c["matched_terms"] = e["matched_terms"]
+        if filtered and candidates:
+            ok = searcher.structures_match([c["corpus_id"] for c in candidates], *structure_filter)
+            candidates = [c for c, keep in zip(candidates, ok) if keep]
         for c in candidates:
             c["source"] = source_name
         return source_name, searcher, candidates

@@ -56,6 +56,9 @@ SOURCES = {
     "Preprints": ("preprints_embed", "preprints_df", None, ["title", "abstract"]),
     "OpenAlex": ("openalex_embed", "openalex_df", None, ["title", "abstract"]),
     "Grants": ("grants_embed", "grants_df", None, ["title", "abstract", "grant_id"]),
+    "Structures": ("structures_embed", "structures_df", None,
+                   ["title", "abstract", "pdb_ids", "emdb_ids", "ligands"]),
+    "GEO": ("geo_embed", "geo_df", None, ["title", "abstract", "geo_id", "bioproject"]),
 }
 
 

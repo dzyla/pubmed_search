@@ -179,7 +179,9 @@ def _configs_for(sources: Optional[List[str]]) -> list:
 # ---------------------------------------------------------------------------
 # Response models
 # ---------------------------------------------------------------------------
-SourceName = Literal["PubMed", "BioRxiv", "MedRxiv", "arXiv", "ClinicalTrials", "Preprints", "Grants", "OpenAlex"]
+SourceName = Literal["PubMed", "BioRxiv", "MedRxiv", "arXiv", "ClinicalTrials", "Preprints", "Grants", "OpenAlex",
+                     "Structures", "GEO"]
+StructureMethod = Literal["X-ray", "Cryo-EM", "NMR"]
 
 
 class SearchRequest(BaseModel):
@@ -197,7 +199,11 @@ class SearchRequest(BaseModel):
     precise: bool = Field(default=False, description=(
         "Website only: re-rank the first 10 results with a biomedical cross-encoder (slower)."))
     sources: Optional[List[SourceName]] = Field(default=None, description=(
-        "Restrict to these databases; all except Grants if omitted."))
+        "Restrict to these databases; all except Grants, Structures and GEO if omitted."))
+    structure_method: Optional[StructureMethod] = Field(default=None, description=(
+        "Structures only: experimental method. Other databases are not filtered."))
+    max_resolution: Optional[float] = Field(default=None, gt=0, le=100, description=(
+        "Structures only: best resolution of the study at most this many Å."))
 
     model_config = {"json_schema_extra": {"example": {
         "query": "CRISPR base editing off-target effects",
@@ -233,7 +239,7 @@ class Paper(BaseModel):
     score: float = Field(description="Relevance score between 0.0 (no match) and 1.0 (perfect match).")
     source: str = Field(description=(
         "Database: PubMed | BioRxiv | MedRxiv | arXiv | ClinicalTrials | Preprints | Grants | OpenAlex "
-        "(biology and medicine journals outside PubMed, incl. meeting abstracts)."))
+        "(biology and medicine journals outside PubMed, incl. meeting abstracts) | Structures (PDB and EMDB) | GEO."))
     url: Optional[str] = Field(default=None, description="Best link to the paper (DOI, arXiv or PubMed).")
     links: List[Link] = Field(default_factory=list, description="All links: DOI, PubMed, PDF, published version, preprint.")
     pmid: Optional[str] = Field(default=None, description="PubMed ID, when available.")
@@ -247,7 +253,10 @@ class Paper(BaseModel):
         "document, normalized to lower case without hyphens."))
     pmcid: Optional[str] = Field(default=None, description="PubMed Central id when free full text is available.")
     registry_id: Optional[str] = Field(default=None, description=(
-        "ClinicalTrials.gov NCT id for trials, NIH core project number for grants."))
+        "Registry number of a trial, grant number, PDB or EMDB id (the first of a study), or GEO accession."))
+    structure_ids: List[str] = Field(default_factory=list, description=(
+        "For Structures: all PDB and EMDB ids of the study."))
+    resolution: Optional[float] = Field(default=None, description="For Structures: best resolution (Å).")
     ref: Optional[str] = Field(default=None, description=(
         "Stable reference for /v1/similar and the find_similar MCP tool, e.g. 'PubMed:123456'."))
     map_xy: Optional[List[float]] = Field(default=None, description=(
@@ -320,7 +329,9 @@ def _to_paper(row) -> Paper:
         preprint_doi=_optional_str(row.get("preprint_doi")),
         matched_terms=list(row.get("matched_terms")) if isinstance(row.get("matched_terms"), (list, tuple, np.ndarray)) else [],
         pmcid=_optional_str(row.get("pmcid")),
-        registry_id=_optional_str(row.get("nct_id")) or _optional_str(row.get("grant_id")),
+        registry_id=next((v for v in (_optional_str(row.get(c)) for c in ("nct_id", "grant_id", "structure_id", "geo_id")) if v), None),
+        structure_ids=paper_links.structure_ids(row),
+        resolution=float(row["resolution"]) if pd.notna(row.get("resolution")) else None,
         ref=_ref(row),
         theme=int(row["theme"]) if "theme" in row and pd.notna(row.get("theme")) else None,
         cited_by_count=int(row["cited_by_count"]) if pd.notna(row.get("cited_by_count")) else None,
@@ -523,7 +534,8 @@ async def run_citations(ref: Optional[str] = None, doi: Optional[str] = None, pm
 
 async def run_search(query: str, top_k: int = 10, start_date: Optional[str] = None,
                      end_date: Optional[str] = None, high_quality_only: bool = True,
-                     sources: Optional[List[str]] = None, precise: bool = False) -> dict:
+                     sources: Optional[List[str]] = None, precise: bool = False,
+                     structure_method: Optional[str] = None, max_resolution: Optional[float] = None) -> dict:
     """Embeds the query and searches; raises SearchFailed with a client-safe message."""
     if CONFIGS is None:
         raise SearchFailed("Search index configuration is unavailable.")
@@ -543,6 +555,7 @@ async def run_search(query: str, top_k: int = 10, start_date: Optional[str] = No
             combined_search_orchestrator, packed, _configs_for(sources),
             max(top_k, reranker.CANDIDATES) if precise else top_k,
             start_date, end_date, high_quality_only, query_float, query,
+            None, (structure_method, max_resolution) if structure_method or max_resolution else None,
         )
         stages["search"] = time.perf_counter() - t
         stages.update(results_df.attrs.get("timings", {}))
@@ -891,6 +904,7 @@ async def search(req: SearchRequest, response: Response, caller: Caller = Depend
             req.end_date.isoformat() if req.end_date else None,
             req.high_quality_only, req.sources,
             precise=req.precise and caller.tier == "internal",   # CPU-heavy: the website only
+            structure_method=req.structure_method, max_resolution=req.max_resolution,
         )
     except ServerBusy as exc:
         raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "10"}) from None

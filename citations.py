@@ -86,9 +86,18 @@ def _venue(row) -> str:
         m = re.search(r"arxiv\.org/abs/(\S+)", doi)
         return f"arXiv:{m.group(1)}" if m else "arXiv"
     if source == "ClinicalTrials":
-        return f"ClinicalTrials.gov, {row.get('registry_id') or row.get('nct_id') or ''}".rstrip(", ")
+        return f"{journal or 'ClinicalTrials.gov'}, {row.get('registry_id') or row.get('nct_id') or ''}".rstrip(", ")
     if source == "Grants":
-        return f"NIH grant {row.get('registry_id') or row.get('grant_id') or ''}".strip()
+        number = str(row.get("registry_id") or row.get("grant_id") or "")
+        return (number if re.match(r"(EU|UKRI|NSF|SNSF) |UKRI\d", number) else f"NIH grant {number}").replace("EU ", "European Commission grant ", 1) \
+            if number else "Grant"
+    if source == "Structures":
+        ids = row.get("structure_ids")
+        ids = list(ids) if isinstance(ids, (list, tuple)) else paper_links.structure_ids(row)
+        entries = f"PDB/EMDB {', '.join(ids[:6])}{f' and {len(ids) - 6} more' if len(ids) > 6 else ''}"
+        return f"{journal}; {entries}" if journal else entries
+    if source == "GEO":
+        return f"NCBI GEO, {row.get('registry_id') or row.get('geo_id') or ''}".rstrip(", ")
     return journal
 
 

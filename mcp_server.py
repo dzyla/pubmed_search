@@ -6,21 +6,23 @@ async functions. The backend (search_api.py) mounts it at /mcp with in-process
 search; mcp_stdio.py runs the same tools over stdio against the public REST API.
 """
 from datetime import date
-from typing import Any, Awaitable, Callable, Optional
+from typing import Any, Awaitable, Callable, Literal, Optional
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
-SOURCES = ("PubMed", "BioRxiv", "MedRxiv", "arXiv", "ClinicalTrials", "Preprints", "Grants", "OpenAlex")
+SOURCES = ("PubMed", "BioRxiv", "MedRxiv", "arXiv", "ClinicalTrials", "Preprints", "Grants", "OpenAlex",
+           "Structures", "GEO")
 
 INSTRUCTIONS = (
     "Manuscript Search: semantic search over ~50 million scientific abstracts, "
-    "clinical trial registrations and NIH grant abstracts from PubMed, bioRxiv, "
+    "clinical trial registrations, grants, protein structures and datasets from PubMed, bioRxiv, "
     "medRxiv, arXiv, other preprint servers (Research Square, Preprints.org, ChemRxiv, "
     "PsyArXiv, ...), biology and medicine journals outside PubMed (via OpenAlex), "
-    "ClinicalTrials.gov and NIH RePORTER. Grants are searched only "
-    "when sources includes 'Grants'. Describe what you are looking for in natural "
+    "ClinicalTrials.gov, EU trials (CTIS), funders (NIH, NSF, European Commission, UKRI, SNSF), PDB/EMDB "
+    "structures (one result per study, listing its entries) and NCBI GEO datasets. Grants, "
+    "Structures and GEO are searched only when sources includes them. Describe what you are looking for in natural "
     "language (a sentence, a research question, or a pasted abstract); bare keyword "
     "lists work worse. Each result has title, authors, date, journal, abstract, a "
     "relevance score, links (DOI, PubMed, PDF) and labels such as Retracted, Review, "
@@ -68,6 +70,8 @@ def build_mcp(search: SearchFn, stats: StatsFn, similar: SearchFn = None, max_to
         end_date: Optional[str] = None,
         sources: Optional[list[str]] = None,
         include_abstracts: bool = True,
+        structure_method: Optional[Literal["X-ray", "Cryo-EM", "NMR"]] = None,
+        max_resolution: Optional[float] = None,
     ) -> dict[str, Any]:
         """
         Semantic search for scientific papers.
@@ -78,9 +82,13 @@ def build_mcp(search: SearchFn, stats: StatsFn, similar: SearchFn = None, max_to
             start_date: Only papers published on/after this date (YYYY-MM-DD).
             end_date: Only papers published on/before this date (YYYY-MM-DD).
             sources: Subset of ["PubMed", "BioRxiv", "MedRxiv", "arXiv", "ClinicalTrials", "Preprints",
-                "OpenAlex", "Grants"]; all except Grants if omitted. OpenAlex = biology and medicine
-                journals outside PubMed, including meeting abstracts.
+                "OpenAlex", "Grants", "Structures", "GEO"]; all except Grants, Structures and GEO if
+                omitted. OpenAlex = biology and medicine journals outside PubMed, including meeting
+                abstracts. Structures = PDB entries and EMDB maps; GEO = gene expression and other
+                functional genomics datasets.
             include_abstracts: Set false for a compact list (titles, links, labels only).
+            structure_method: Structures only: "X-ray", "Cryo-EM" or "NMR".
+            max_resolution: Structures only: best resolution at most this many Å.
         """
         if not 3 <= len(query.strip()) <= 2000:
             raise ToolError("query must be 3-2000 characters")
@@ -95,9 +103,14 @@ def build_mcp(search: SearchFn, stats: StatsFn, similar: SearchFn = None, max_to
             if unknown:
                 raise ToolError(f"unknown source(s) {unknown}; choose from {list(SOURCES)}")
             sources = [lookup[s.lower()] for s in sources]
+        if max_resolution is not None and max_resolution <= 0:
+            raise ToolError("max_resolution must be positive (Å)")
+        filters = {k: v for k, v in (("structure_method", structure_method), ("max_resolution", max_resolution)) if v}
+        if filters and "Structures" not in (sources or []):
+            raise ToolError("structure_method and max_resolution need sources to include 'Structures'")
         try:
             result = await search(query=query.strip(), top_k=top_k, start_date=start,
-                                  end_date=end, sources=sources)
+                                  end_date=end, sources=sources, **filters)
         except SearchFailed as exc:
             raise ToolError(str(exc)) from exc
         if not include_abstracts:

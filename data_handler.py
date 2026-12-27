@@ -29,7 +29,10 @@ _WISHLIST = frozenset({
     "nct_id", "trial_status", "trial_phase", "has_results", "pmids",
     "published_pmid", "license",
     "pub_type", "pmcid",                       # OpenAlex
-    "grant_id", "appl_id", "ic", "activity_code", "organization", "fiscal_year",
+    "grant_id", "appl_id", "ic", "activity_code", "organization", "fiscal_year", "funder", "grant_url",
+    "structure_id", "pdb_ids", "emdb_ids", "method", "resolution", "organism", "ligands",
+    "citation_doi", "citation_pmid",           # Structures
+    "geo_id", "data_type", "n_samples",        # GEO
 })
 
 

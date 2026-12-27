@@ -33,7 +33,8 @@ def _error_detail(response) -> str:
 
 
 def search(query: str, top_k: int = 10, start_date=None, end_date=None,
-           high_quality_only: bool = True, sources=None, precise: bool = False):
+           high_quality_only: bool = True, sources=None, precise: bool = False,
+           structure_method=None, max_resolution=None):
     """Returns (results DataFrame, response metadata dict)."""
     body = {"query": query, "top_k": top_k, "high_quality_only": high_quality_only, "precise": bool(precise)}
     if start_date:
@@ -42,6 +43,10 @@ def search(query: str, top_k: int = 10, start_date=None, end_date=None,
         body["end_date"] = str(end_date)
     if sources:
         body["sources"] = list(sources)
+    if structure_method:
+        body["structure_method"] = structure_method
+    if max_resolution:
+        body["max_resolution"] = float(max_resolution)
     try:
         r = requests.post(f"{BACKEND_URL}/v1/search", json=body, timeout=SEARCH_TIMEOUT_S,
                           headers={"X-API-Key": INTERNAL_KEY})

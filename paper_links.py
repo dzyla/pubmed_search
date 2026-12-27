@@ -52,13 +52,49 @@ def linkable_doi(doi) -> str:
     return doi
 
 
+MAX_STRUCTURE_LINKS = 6          # of the entries of one study; the rest are listed in structure_ids
+
+
+def _ids(value) -> list:
+    return [i.strip() for i in _clean(value).split(";") if i.strip()]
+
+
+def structure_ids(row) -> list:
+    """All PDB and EMDB ids of a Structures row."""
+    return _ids(row.get("pdb_ids")) + _ids(row.get("emdb_ids"))
+
+
+def _publications(row) -> list:
+    """Links to the first papers named by a trial or dataset."""
+    return [("Publication", f"https://pubmed.ncbi.nlm.nih.gov/{p}/") for p in _ids(row.get("pmids")) if p.isdigit()][:2]
+
+
 def build_links(row) -> list:
     """Returns [(label, url), …]; the first entry is the primary link (or [] if none)."""
     links = []
     doi = _clean(row.get("doi"))
     source = _clean(row.get("source"))
 
+    if source == "Structures":
+        asked = row.get("matched_terms")          # an id in the query comes first among the links
+        asked = set(asked) if isinstance(asked, (list, tuple, set)) else set()
+        pdb, emdb = (sorted(_ids(row.get(c)), key=lambda i: i.replace("-", "").lower() not in asked)
+                     for c in ("pdb_ids", "emdb_ids"))
+        links = [(i, f"https://www.rcsb.org/structure/{i}") for i in pdb[:MAX_STRUCTURE_LINKS]]
+        links += [(i, f"https://www.ebi.ac.uk/emdb/{i}") for i in emdb[:MAX_STRUCTURE_LINKS if not pdb else 2]]
+        if linkable_doi(row.get("citation_doi")):
+            links.append(("Paper", f"https://doi.org/{linkable_doi(row.get('citation_doi'))}"))
+        if _clean(row.get("citation_pmid")).isdigit():
+            links.append(("PubMed", f"https://pubmed.ncbi.nlm.nih.gov/{_clean(row.get('citation_pmid'))}/"))
+        return links
+
+    geo = _clean(row.get("geo_id"))
+    if geo:
+        return [("GEO", f"https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc={geo}")] + _publications(row)
+
     grant = _clean(row.get("grant_id"))
+    if grant and _clean(row.get("grant_url")).startswith("https://"):
+        return [(_clean(row.get("funder")) or "Grant", _clean(row.get("grant_url")))]
     if grant:
         appl = _clean(row.get("appl_id")).split(".")[0]
         url = (f"https://reporter.nih.gov/project-details/{appl}" if appl.isdigit()
@@ -67,10 +103,9 @@ def build_links(row) -> list:
 
     nct = _clean(row.get("nct_id"))
     if nct:
-        links.append(("ClinicalTrials.gov", f"https://clinicaltrials.gov/study/{nct}"))
-        for pmid in [p.strip() for p in _clean(row.get("pmids")).split(";") if p.strip().isdigit()][:2]:
-            links.append(("Publication", f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/"))
-        return links
+        links.append(("ClinicalTrials.gov", f"https://clinicaltrials.gov/study/{nct}") if nct.startswith("NCT")
+                     else ("EU Clinical Trials", f"https://euclinicaltrials.eu/ctis-public/view/{nct}"))
+        return links + _publications(row)
 
     if "arxiv.org" in doi:
         links.append(("arXiv", doi))
@@ -119,7 +154,7 @@ def publication_status(row) -> str:
     """'Published' (a journal version exists), 'Preprint' (not yet), or '' for grants,
     trials and conference abstracts, where neither applies."""
     source = _clean(row.get("source"))
-    if source in ("Grants", "ClinicalTrials"):
+    if source in ("Grants", "ClinicalTrials", "Structures", "GEO"):
         return ""
     if source in (*_PREPRINT_SERVERS, "Preprints", "arXiv"):
         return "Published" if _clean(row.get("published_doi")) or _clean(row.get("published_pmid")) else "Preprint"
@@ -133,6 +168,18 @@ def publication_status(row) -> str:
 
 def badges(row) -> list:
     """Short labels for notable publication types; 'Retracted' always comes first."""
+    if _clean(row.get("source")) == "Structures":
+        labels = _ids(row.get("method"))
+        res, n = _clean(row.get("resolution")), len(_ids(row.get("pdb_ids"))) or len(_ids(row.get("emdb_ids")))
+        if res:
+            labels.append(f"{'best ' if n > 1 else ''}{float(res):.1f} Å")
+        if n > 1:
+            labels.append(f"{n} {'structures' if _ids(row.get('pdb_ids')) else 'maps'}")
+        return labels
+    if _clean(row.get("geo_id")):
+        n = _clean(row.get("n_samples")).split(".")[0]
+        kinds = _ids(row.get("data_type"))
+        return kinds[:2] + ([f"{int(n):,} samples"] if n.isdigit() and int(n) > 1 else [])
     if _clean(row.get("grant_id")):
         return [x for x in (_clean(row.get("activity_code")), _clean(row.get("ic"))) if x]
     if _clean(row.get("nct_id")):

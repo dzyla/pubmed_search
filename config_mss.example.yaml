@@ -70,3 +70,19 @@ openalex_config:
   metadata_path: "./data/openalex_chunked_memmap_metadata.json"
   data_folder: "./data/openalex_df/"
   chunk_size_bytes: 1073741824
+
+structures_config:
+  embeddings_directory: "./data/structures_embed/"
+  npy_files_pattern: "*.npy"
+  chunk_dir: "./data/chunked/chunked_structures_embeddings/"
+  metadata_path: "./data/structures_chunked_memmap_metadata.json"
+  data_folder: "./data/structures_df/"
+  chunk_size_bytes: 1073741824
+
+geo_config:
+  embeddings_directory: "./data/geo_embed/"
+  npy_files_pattern: "*.npy"
+  chunk_dir: "./data/chunked/chunked_geo_embeddings/"
+  metadata_path: "./data/geo_chunked_memmap_metadata.json"
+  data_folder: "./data/geo_df/"
+  chunk_size_bytes: 1073741824

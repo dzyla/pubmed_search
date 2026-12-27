@@ -38,6 +38,8 @@ SOURCES = {
     "BioRxiv": ("biorxiv_embed_binary", "biorxiv_embed_binary", "biorxiv_metadata.parquet"),
     "ClinicalTrials": ("clinicaltrials_embed", "clinicaltrials_df", None),
     "Grants": ("grants_embed", "grants_df", None),
+    "Structures": ("structures_embed", "structures_df", None),
+    "GEO": ("geo_embed", "geo_df", None),
     "Preprints": ("preprints_embed", "preprints_df", None),
     "arXiv": ("arxiv_embed", "arxiv_df", None),
     "OpenAlex": ("openalex_embed", "openalex_df", None),

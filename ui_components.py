@@ -23,11 +23,41 @@ INK, EOSIN, MUTED, RULE, GLASS = "#2A2250", "#C8336B", "#6D6884", "#DDD9E8", "#F
 # Methyl green (a classic counterstain) for trials, keeping the histology palette.
 SOURCE_COLORS = {"PubMed": INK, "BioRxiv": EOSIN, "MedRxiv": "#7A6FB0", "arXiv": "#B7832F",
                  "ClinicalTrials": "#3E7D63", "Preprints": "#A0507A", "Grants": "#56708F",
-                 "OpenAlex": "#8C5A3C"}
+                 "OpenAlex": "#8C5A3C", "Structures": "#2F7F93", "GEO": "#6B7A2E"}
 SOURCE_NAMES = {"PubMed": "PubMed", "BioRxiv": "bioRxiv", "MedRxiv": "medRxiv", "arXiv": "arXiv",
-                "ClinicalTrials": "ClinicalTrials.gov", "Preprints": "Other preprints", "OpenAlex": "Other journals",
-                "Grants": "NIH grants", "External": "Not in this index"}
-_NO_CITATIONS = {"arXiv", "ClinicalTrials", "Grants", "External"}   # no Crossref DOI to count citations for
+                "ClinicalTrials": "Clinical trials", "Preprints": "Other preprints", "OpenAlex": "Other journals",
+                "Grants": "Grants", "Structures": "Structures (PDB, EMDB)", "GEO": "GEO datasets",
+                "External": "Not in this index"}
+PAPER_SOURCES = ["PubMed", "BioRxiv", "MedRxiv", "arXiv", "Preprints", "OpenAlex", "ClinicalTrials"]
+# "Search in": what each choice searches, and an example of what to type
+SCOPES = {"Papers": PAPER_SOURCES, "Structures": ["Structures"], "Datasets": ["GEO"], "Grants": ["Grants"],
+          "Everything": PAPER_SOURCES + ["Structures", "GEO", "Grants"]}
+SCOPE_ICONS = {"Papers": ":material/article:", "Structures": ":material/deployed_code:", "Datasets": ":material/dataset:",
+               "Grants": ":material/payments:", "Everything": ":material/select_all:"}
+SCOPE_EXAMPLES = {
+    "Papers": "e.g. How do potent monoclonal antibodies neutralize measles virus, "
+              "and which epitopes on the fusion protein do they target?",
+    "Structures": "e.g. Bacterial pump that throws antibiotics out of the cell\nor an entry: 8UT2, EMD-42356",
+    "Datasets": "e.g. Single-cell RNA sequencing of human heart failure\nor an accession: GSE145154",
+    "Grants": "e.g. Engineering enzymes that break down plastic waste",
+    "Everything": "e.g. How does the lysosomal channel TMEM175 contribute to Parkinson's disease?"}
+SCOPE_NOTES = {
+    "Papers": "",
+    "Structures": "PDB entries and EMDB maps, one result per study.",
+    "Datasets": "Gene expression and other functional genomics studies in NCBI GEO.",
+    "Grants": "NIH, NSF, European Commission, UKRI and Swiss National Science Foundation.",
+    "Everything": ""}
+
+SCOPE_OF_LINK = {s.lower(): s for s in SCOPES}          # ?in=structures
+
+
+def scope_for(sources) -> str:
+    """The "Search in" choice that covers these databases."""
+    chosen = set(sources or [])
+    return next((name for name, members in SCOPES.items() if chosen <= set(members)), "Everything") if chosen else "Papers"
+
+
+_NO_CITATIONS = {"arXiv", "ClinicalTrials", "Grants", "Structures", "GEO", "External"}   # no Crossref DOI to count citations for
 _SERVER_NAMES = {"biorxiv": "bioRxiv", "medrxiv": "medRxiv"}
 
 _CSS = f"""
@@ -157,9 +187,9 @@ def _round_millions(n: int) -> str:
 
 def render_header(stats: dict, active_users: int):
     total = stats.get("total_papers", 0)
-    lead = (f"Search <strong>{_round_millions(total)}</strong> papers, preprints, clinical trials and "
-            f"grants by meaning, not keywords." if total else
-            "Search papers, preprints, clinical trials and grants by meaning, not keywords.")
+    lead = (f"Search <strong>{_round_millions(total)}</strong> papers, preprints, clinical trials, "
+            f"grants, structures and datasets by meaning, not keywords." if total else
+            "Search papers, preprints, clinical trials, grants, structures and datasets by meaning, not keywords.")
     people = f"{active_users} {'person' if active_users == 1 else 'people'} searching now"
     # The title starts a fresh search (a full reload drops the query and results).
     st.markdown(
@@ -217,7 +247,7 @@ def render_fingerprint(bits_hex: str, similar: bool = False):
                 else "Your query as the index reads it")
         st.markdown(
             f'<figure class="mss-print">{svg}<figcaption>{lead}: '
-            f'{len(bits_hex) * 4} bits, compared against the code of every paper.</figcaption></figure>',
+            f'{len(bits_hex) * 4} bits, compared against the code of every record.</figcaption></figure>',
             unsafe_allow_html=True,
         )
 
@@ -227,7 +257,9 @@ def render_fingerprint(bits_hex: str, similar: bool = False):
 # ---------------------------------------------------------------------------
 
 def _authors_short(authors: str, keep: int = 6) -> str:
-    names = [a.strip() for a in re.split(r"\s*[;,]\s*(?=[A-Z])|\s*;\s*", str(authors or "")) if a.strip()]
+    text = str(authors or "")
+    # "Oh, S.; Lee, C.-H.": the commas are inside the names
+    names = [a.strip() for a in re.split(r"\s*;\s*" if ";" in text else r"\s*,\s*(?=[A-Z])", text) if a.strip()]
     if not names or names == ["N/A"]:
         return ""
     text = ", ".join(names[:keep]) + (", et al" if len(names) > keep else "")
@@ -269,13 +301,19 @@ def render_entry(row, rank: int, citations, top_score: float, term_display: dict
     when = _e(row.get("date"))
     if str(row.get("source")) == "Grants":
         pis = _e(_authors_short(row.get("authors"), keep=3)).rstrip(".")
-        cite = (f"{pis + '. ' if pis else ''}<em>{journal or 'NIH RePORTER'}</em> "
+        cite = (f"{pis + '. ' if pis else ''}<em>{journal or 'Grant'}</em> "
                 f"{_e(row.get('registry_id') or row.get('grant_id') or '')}{', funded ' + when if when else ''}.")
     elif str(row.get("source")) == "ClinicalTrials":
         nct = _e(row.get("registry_id") or row.get("nct_id")) or (_e(row.get("url", "")).rsplit("/", 1)[-1])
         sponsor = _e(row.get("authors"))
-        cite = (f"{sponsor + '. ' if sponsor and sponsor != 'N/A' else ''}<em>ClinicalTrials.gov</em> "
+        cite = (f"{sponsor + '. ' if sponsor and sponsor != 'N/A' else ''}<em>{journal or 'ClinicalTrials.gov'}</em> "
                 f"{nct}{', registered ' + when if when else ''}.")
+    elif str(row.get("source")) == "Structures":
+        authors = _e(_authors_short(row.get("authors"), keep=3))
+        cite = " ".join(x for x in (authors, f"<em>{journal.rstrip('.')}</em>." if journal else "",
+                                    f"Released {when}." if when else "") if x)
+    elif str(row.get("source")) == "GEO":
+        cite = f"<em>NCBI GEO</em> {_e(row.get('registry_id') or row.get('geo_id') or '')}{', released ' + when if when else ''}."
     else:
         cite = None
     cite = cite or " ".join(p for p in (
@@ -328,7 +366,8 @@ def render_entry(row, rank: int, citations, top_score: float, term_display: dict
         unsafe_allow_html=True,
     )
     if len(abstract) > 320:
-        with st.container(key=f"abstract_{rank}"), st.expander("Read the full abstract"):
+        with st.container(key=f"abstract_{rank}"), st.expander("Read the full description" if str(row.get("source")) in ("Structures", "GEO")
+                                                                 else "Read the full abstract"):
             st.markdown(f'<div class="mss-abstract">{_e(abstract)}</div>', unsafe_allow_html=True)
 
 
@@ -406,10 +445,10 @@ def generate_bibtex(df: pd.DataFrame) -> str:
         if journal.lower() in ("nan", "", "n/a"):
             journal = source.capitalize()
 
-        if source in ("clinicaltrials", "grants"):
+        if source in ("clinicaltrials", "grants", "structures", "geo"):
             url = _row_url(row) or ""
             entries.append(f"@misc{{{key},\n  author = {{{authors}}},\n  title = {{{title}}},\n"
-                           f"  howpublished = {{{journal}, {row.get('nct_id') or row.get('grant_id') or ''}}},\n"
+                           f"  howpublished = {{{journal}, {row.get('registry_id') or row.get('nct_id') or row.get('grant_id') or ''}}},\n"
                            f"  year = {{{year}}},\n  url = {{{url}}},\n}}\n")
             continue
 
@@ -433,7 +472,7 @@ def generate_ris(df: pd.DataFrame) -> str:
     for _, row in df.iterrows():
         source = str(row.get("source", ""))
         ris_type = {"BioRxiv": "UNPB", "MedRxiv": "UNPB", "arXiv": "UNPB", "Preprints": "UNPB",
-                    "ClinicalTrials": "GEN", "Grants": "GRANT"}.get(source, "JOUR")
+                    "ClinicalTrials": "GEN", "Grants": "GRANT", "Structures": "DATA", "GEO": "DATA"}.get(source, "JOUR")
         lines = [f"TY  - {ris_type}"]
         lines.append(f"TI  - {row.get('title', '')}")
         for author in re.split(r"\s*;\s*", str(row.get("authors") or "")):
@@ -480,7 +519,7 @@ def render_footer(freshness: str = ""):
         f"""<footer class="mss-foot">{_e(freshness) + "<br>" if freshness else ""}
         Built by Dawid Zyla at the
         <a href="https://zylalab.org" target="_blank" rel="noopener">Zyla Lab (zylalab.org)</a>.
-        Not affiliated with PubMed, bioRxiv, medRxiv, arXiv or ClinicalTrials.gov.
+        Not affiliated with PubMed, bioRxiv, medRxiv, arXiv, ClinicalTrials.gov, wwPDB, EMDB or any funder.
         Search from your own code or AI agent with the
         <a href="/docs" target="_blank" rel="noopener">REST API and MCP endpoint</a>
         (<a href="/signup" target="_blank" rel="noopener">get a free API key</a>).

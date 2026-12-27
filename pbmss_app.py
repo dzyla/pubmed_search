@@ -34,8 +34,7 @@ import ui_prefs
 
 LOGGER = logging.getLogger(__name__)
 
-SOURCE_OPTIONS = ["PubMed", "BioRxiv", "MedRxiv", "arXiv", "ClinicalTrials", "Preprints", "OpenAlex", "Grants"]
-DEFAULT_SOURCES = [s for s in SOURCE_OPTIONS if s != "Grants"]   # grants are opt-in
+DEFAULT_SOURCES = ui_components.PAPER_SOURCES
 SOURCE_LABELS = ui_components.SOURCE_NAMES
 
 st.set_page_config(page_title="Manuscript Search", page_icon="📜", layout="centered")
@@ -153,22 +152,33 @@ def _store_results(results, meta, t0):
     st.session_state["ai_questions"] = []
     _clear_selection()
 
+# Outside the form, so that the choice changes the form at once
+st.session_state.setdefault("scope", ui_components.SCOPE_OF_LINK.get(st.query_params.get("in"), "Papers"))
+scope = st.segmented_control("Search in", list(ui_components.SCOPES), key="scope",
+                             format_func=lambda s: f"{ui_components.SCOPE_ICONS[s]} {s}",
+                             on_change=lambda: st.session_state.pop("sources_sel", None)) or "Papers"
+if ui_components.SCOPE_NOTES[scope]:
+    st.caption(ui_components.SCOPE_NOTES[scope])
+
 with st.form("search_form", border=False):
     query = st.text_area(
         "What are you looking for?",
         key="query_text",
         max_chars=8192,
         height=120,
-        placeholder="e.g. How do potent monoclonal antibodies neutralize measles virus, "
-                    "and which epitopes on the fusion protein do they target?",
+        placeholder=ui_components.SCOPE_EXAMPLES[scope],
         help="Full sentences, research questions or a pasted abstract work best. "
              "Only about the first 2,000 characters are read.",
     )
-    st.session_state.setdefault("sources_sel", DEFAULT_SOURCES)
-    sources = st.pills(
-        "Databases", SOURCE_OPTIONS, selection_mode="multi", key="sources_sel",
-        format_func=lambda s: SOURCE_LABELS[s],
-    ) or []
+    scope_sources = ui_components.SCOPES[scope]
+    if len(scope_sources) > 1:
+        st.session_state.setdefault("sources_sel", scope_sources)
+        sources = st.pills(
+            "Databases", scope_sources, selection_mode="multi", key="sources_sel",
+            format_func=lambda s: SOURCE_LABELS[s],
+        ) or []
+    else:
+        sources = list(scope_sources)
 
     if st.session_state.get("date_filter_toggle", False):
         col_d1, col_d2 = st.columns(2)
@@ -184,6 +194,16 @@ with st.form("search_form", border=False):
         end_date_str = end_d.isoformat() if end_d else None
     else:
         start_date_str = end_date_str = None
+
+    if "Structures" in scope_sources:
+        col_s1, col_s2 = st.columns(2)
+        structure_method = col_s1.selectbox("Method" if scope == "Structures" else "Structures solved by", ["Any method", "X-ray", "Cryo-EM", "NMR"],
+                                            key="structure_method")
+        max_resolution = col_s2.number_input("Resolution (Å), this or better", min_value=0.5, max_value=50.0,
+                                             value=None, step=0.5, placeholder="Any", key="max_resolution")
+        structure_method = None if structure_method == "Any method" else structure_method
+    else:
+        structure_method = max_resolution = None
 
     c1, c2, c3 = st.columns([1, 1, 1.6], vertical_alignment="bottom")
     submitted = c1.form_submit_button("Search", type="primary", icon=":material/search:",
@@ -226,23 +246,24 @@ if use_ai:
     ai = {"provider": provider_id, "key": api_key, "model": model or provider.default_model}
 ai_api_key = ai["key"] or None
 
-with st.expander("Find papers like your library", icon=":material/library_books:"):
-    st.caption("Upload an export from Zotero, EndNote, Mendeley or PubMed (BibTeX, RIS, .nbib, CSV), or paste "
-               "DOIs and PubMed ids. Your papers are grouped by theme, and each theme is searched for papers "
-               "you do not have yet. The list is used for this search only and is not stored.")
-    lib_file = st.file_uploader("Library export", type=["bib", "ris", "nbib", "txt", "csv", "enw"],
-                                key="library_file", label_visibility="collapsed")
-    lib_text = st.text_area("DOIs or PubMed ids, one per line", key="library_text", height=100,
-                            placeholder="10.1038/s41586-020-2012-7\n32015507")
-    if st.button("Find papers like these", icon=":material/hub:", key="library_go"):
-        text = (lib_file.getvalue().decode("utf-8", errors="ignore") if lib_file else "") + "\n" + (lib_text or "")
-        # Only the identifiers go to the backend, so a large export stays a small request
-        keys = parse_paper_ids(text, limit=500)
-        if keys:
-            st.session_state["library_request"] = "\n".join(keys)
-        else:
-            st.warning("No DOIs, PubMed ids or arXiv ids found. Upload a BibTeX, RIS or PubMed export, "
-                       "or paste one id per line.")
+if "PubMed" in ui_components.SCOPES[scope]:
+    with st.expander("Find papers like your library", icon=":material/library_books:"):
+        st.caption("Upload an export from Zotero, EndNote, Mendeley or PubMed (BibTeX, RIS, .nbib, CSV), or paste "
+                   "DOIs and PubMed ids. Your papers are grouped by theme, and each theme is searched for papers "
+                   "you do not have yet. The list is used for this search only and is not stored.")
+        lib_file = st.file_uploader("Library export", type=["bib", "ris", "nbib", "txt", "csv", "enw"],
+                                    key="library_file", label_visibility="collapsed")
+        lib_text = st.text_area("DOIs or PubMed ids, one per line", key="library_text", height=100,
+                                placeholder="10.1038/s41586-020-2012-7\n32015507")
+        if st.button("Find papers like these", icon=":material/hub:", key="library_go"):
+            text = (lib_file.getvalue().decode("utf-8", errors="ignore") if lib_file else "") + "\n" + (lib_text or "")
+            # Only the identifiers go to the backend, so a large export stays a small request
+            keys = parse_paper_ids(text, limit=500)
+            if keys:
+                st.session_state["library_request"] = "\n".join(keys)
+            else:
+                st.warning("No DOIs, PubMed ids or arXiv ids found. Upload a BibTeX, RIS or PubMed export, "
+                           "or paste one id per line.")
 
 
 # ---------------------------------------------------------------------------
@@ -256,6 +277,10 @@ elif submitted and query:
     st.query_params.pop("similar", None)
     st.query_params.pop("map", None)
 
+    if scope != "Papers":
+        st.query_params["in"] = scope.lower()
+    else:
+        st.query_params.pop("in", None)
     # Shareable URL for this search (long pasted abstracts are left out of the URL)
     if len(query) <= 2000:
         st.query_params["q"] = query
@@ -271,6 +296,7 @@ elif submitted and query:
                 query, top_k=int(num_to_show), start_date=start_date_str, end_date=end_date_str,
                 high_quality_only=use_high_quality,
                 sources=sources, precise=ui_prefs.prefs().get("precise", False),
+                structure_method=structure_method, max_resolution=max_resolution,
             )
         except backend_client.BackendBusy as exc:
             st.warning(str(exc))
@@ -284,7 +310,8 @@ elif submitted and query:
         st.session_state["search_query"] = query
         st.session_state["search_sources"] = list(sources)
         st.session_state.pop("alert_created", None)
-        ui_prefs.add_history(query, sources, start_date_str, end_date_str, len(results))
+        ui_prefs.add_history(query, sources, start_date_str, end_date_str, len(results),
+                             structure_method, max_resolution)
         if results.empty:
             st.info("Nothing matched. Try describing the topic in a full sentence, "
                     "widen the date range, or include more databases.")
@@ -410,8 +437,9 @@ if not final_results.empty:
             results = results.sort_values("cited_by_count", ascending=False, kind="stable")
             sort_option = None
     else:
+        has_papers = "source" in results and not set(results["source"]) <= {"Structures", "GEO", "Grants"}
         sort_option = head_r.segmented_control(
-            "Sort by", ["Relevance", "Newest", "Most cited"], default="Relevance",
+            "Sort by", ["Relevance", "Newest"] + (["Most cited"] if has_papers else []), default="Relevance",
             key="sort_option", label_visibility="collapsed",
         )
     if sort_option == "Newest":
@@ -467,7 +495,7 @@ if not final_results.empty:
                        "numbers refer to the list below.")
 
     tab_results, tab_map, tab_time, tab_export, tab_chat = st.tabs(
-        ["Papers", "Map", "Timeline", "Export", "Ask the papers"])
+        ["Results", "Map", "Timeline", "Export", "Ask the results"])
 
     with tab_results:
         cite_style = ui_prefs.cite_style()
@@ -493,10 +521,10 @@ if not final_results.empty:
                     a1, a2, a5, a6, a3 = st.columns([0.9, 1.45, 1.05, 1.2, 1.6], vertical_alignment="center")
                     a1.checkbox("Select", key=f"sel::{ref}",
                                 help="Select several papers, then find papers like all of them.")
-                    if a2.button("Similar papers", key=f"sim::{ref}", icon=":material/hub:", type="tertiary"):
+                    if a2.button("Similar", key=f"sim::{ref}", icon=":material/hub:", type="tertiary"):
                         st.session_state["similar_request"] = [ref]
                         st.rerun()
-                    if row.get("source") not in ("ClinicalTrials", "Grants"):
+                    if row.get("source") not in ("ClinicalTrials", "Grants", "Structures", "GEO"):
                         if a5.button("Cited by", key=f"citby::{ref}", type="tertiary", icon=":material/south_west:",
                                      help="Papers that cite this one (OpenAlex)"):
                             st.session_state["citation_request"] = (ref, "cited_by")

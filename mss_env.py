@@ -9,6 +9,8 @@ not load shell start-up files) pick the settings up without wrappers.
 
     MSS_DATA_ROOT        root of the data tree (embeddings, parquet, aux_index)
                          default: <repo>/data
+    MSS_DOWNLOAD_CACHE   raw downloads of some sources (kept so weekly runs fetch only changes)
+                         default: ~/.cache/mss
     MSS_MAP_WORK         working folder for the map build (map/)
                          default: <MSS_DATA_ROOT>/map_work
     MSS_PIPELINE_CONFIG  config read by the bioRxiv/medRxiv and PubMed download
