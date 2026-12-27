@@ -270,3 +270,31 @@ def test_search_in_choice_covers_saved_databases():
     assert ui.scope_for(["PubMed", "Grants"]) == "Everything"
     assert set(ui.SCOPES["Everything"]) == set(config_loader.SOURCE_NAMES)
     assert set(ui.PAPER_SOURCES) == set(config_loader.DEFAULT_SOURCES)
+
+
+def test_facts_are_read_from_a_structure_question():
+    from structure_query import parse
+    f = parse("mouse neutralizing antibody bound to HIV envelope better than 3.5 A")
+    assert f.max_resolution == 3.5 and f.preferences == (("antibody", "mouse"),) and "3.5" not in f.text
+    assert parse("human mediator complex at 4 Å resolution").preferences == (("organism", "human"),)
+    f = parse("e coli pilus structure high res")
+    assert f.max_resolution is None and f.preferences == (("organism", "E. coli"), ("resolution", 3.0))
+    assert parse("human ACE2 bound to alpaca nanobody, cryo-EM").preferences == (
+        ("organism", "human"), ("antibody", "alpaca"), ("method", "Cryo-EM"))
+    for plain in ("human immunodeficiency virus capsid", "kinase with 4 A loop", "adenosine A 2 a receptor", "interleukin 2 a chain",
+                  "residues within 4 Å of heme"):
+        assert parse(plain).preferences == () and parse(plain).max_resolution is None, plain
+    assert parse("human " * 200).preferences == ()                     # a pasted abstract is not a question
+
+
+def test_antibody_species_and_preferences(tmp_path):
+    a = pdb("8ABC", 11, protein="Fab 77 heavy chain")
+    a["proteins"] = [("Fab 77 heavy chain", "", "Mus musculus"), ("Myosin light chain", "", "Gallus gallus"), ("Fusion protein", "", "Measles virus")]
+    assert su.group_row("pmid:11", [a], {})["antibody_organism"] == "Mus musculus"
+    pd.DataFrame({"method": ["X-ray", "Cryo-EM", "NMR"], "resolution": [1.5, 8.0, None], "organism": ["Mus musculus; Measles virus", "Homo sapiens", ""],
+                  "antibody_organism": ["Mus musculus", "", ""]}).to_parquet(tmp_path / "s.parquet")
+    s = search_logic.ChunkedSearcher.__new__(search_logic.ChunkedSearcher)
+    s._structure_facts, s.data_folder, s.combined_data_file = {}, str(tmp_path), None
+    s._rows_by_stem = lambda gids: {"s": (np.arange(len(gids)), np.asarray(gids))}
+    assert s.structures_preferred([2, 1, 0], (("antibody", "mouse"), ("resolution", 3.0))).tolist() == [0, 0, 2]
+    assert s.structures_preferred([0, 1, 2], (("organism", "human"), ("method", "Cryo-EM"))).tolist() == [0, 2, 0]

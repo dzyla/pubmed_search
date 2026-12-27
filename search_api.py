@@ -55,6 +55,7 @@ import numpy as np
 import access
 import embedder
 import paper_links
+import structure_query
 import reranker
 from config_loader import DEFAULT_SOURCES, read_source_configs
 from mcp_server import SOURCES, SearchFailed, build_mcp
@@ -276,6 +277,9 @@ class SearchResponse(BaseModel):
         "The query's 384-bit binary code as hex — what the index matches against."))
     query_map_xy: Optional[List[float]] = Field(default=None, description=(
         "Position of the query on the paper map (see /v1/map)."))
+    understood: List[str] = Field(default_factory=list, description=(
+        "Structures: facts read from the question, e.g. '3.5 Å or better' (a filter) or "
+        "'mouse antibodies first' (a preference)."))
     total_results: int
     search_time_seconds: float
     results: List[Paper]
@@ -539,13 +543,22 @@ async def run_search(query: str, top_k: int = 10, start_date: Optional[str] = No
     """Embeds the query and searches; raises SearchFailed with a client-safe message."""
     if CONFIGS is None:
         raise SearchFailed("Search index configuration is unavailable.")
+    # "mouse antibody bound to …", "… better than 3.5 Å": hard facts are read from the question
+    facts = structure_query.parse(query) if "Structures" in (sources or []) else structure_query.Facts()
+    if structure_method or max_resolution:           # the reader's own filters win
+        facts = facts._replace(method=None if structure_method else facts.method,
+                               max_resolution=None if max_resolution else facts.max_resolution,
+                               high_resolution=facts.high_resolution and not max_resolution)
+    structure_filter = (structure_method, max_resolution or facts.max_resolution, facts.preferences)
+    to_embed = facts.text if sources == ["Structures"] and facts.text else query
+
     t_queue = time.perf_counter()
     await _acquire_slot()
 
     t0 = time.perf_counter()
     stages = {"queue": t0 - t_queue}
     try:
-        packed, query_float = await asyncio.to_thread(embedder.encode_query, query)
+        packed, query_float = await asyncio.to_thread(embedder.encode_query, to_embed)
         stages["embed"] = time.perf_counter() - t0
         t = time.perf_counter()
         precise = precise and await asyncio.to_thread(reranker.available)
@@ -555,7 +568,7 @@ async def run_search(query: str, top_k: int = 10, start_date: Optional[str] = No
             combined_search_orchestrator, packed, _configs_for(sources),
             max(top_k, reranker.CANDIDATES) if precise else top_k,
             start_date, end_date, high_quality_only, query_float, query,
-            None, (structure_method, max_resolution) if structure_method or max_resolution else None,
+            None, structure_filter if any(structure_filter) else None,
         )
         stages["search"] = time.perf_counter() - t
         stages.update(results_df.attrs.get("timings", {}))
@@ -575,7 +588,7 @@ async def run_search(query: str, top_k: int = 10, start_date: Optional[str] = No
     LOGGER.info(f"Search ({len(query)} chars, top_k={top_k}) → {len(results_df)} results in {elapsed}s")
     papers = [_to_paper(row) for _, row in results_df.iterrows()]
     response = SearchResponse(query=query, query_bits=packed.tobytes().hex(), total_results=len(papers),
-                              search_time_seconds=elapsed, results=papers)
+                              search_time_seconds=elapsed, results=papers, understood=facts.describe())
     t = time.perf_counter()
     response = await asyncio.to_thread(_with_map, response, [r for _, r in results_df.iterrows()], [], packed)
     stages["map"] = time.perf_counter() - t

@@ -37,13 +37,13 @@ SCOPE_ICONS = {"Papers": ":material/article:", "Structures": ":material/deployed
 SCOPE_EXAMPLES = {
     "Papers": "e.g. How do potent monoclonal antibodies neutralize measles virus, "
               "and which epitopes on the fusion protein do they target?",
-    "Structures": "e.g. Bacterial pump that throws antibiotics out of the cell\nor an entry: 8UT2, EMD-42356",
+    "Structures": "e.g. Mouse antibody bound to influenza hemagglutinin, better than 3 Å\nor an entry: 8UT2, EMD-42356",
     "Datasets": "e.g. Single-cell RNA sequencing of human heart failure\nor an accession: GSE145154",
     "Grants": "e.g. Engineering enzymes that break down plastic waste",
     "Everything": "e.g. How does the lysosomal channel TMEM175 contribute to Parkinson's disease?"}
 SCOPE_NOTES = {
     "Papers": "",
-    "Structures": "PDB entries and EMDB maps, one result per study.",
+    "Structures": "PDB entries and EMDB maps, one result per study. Species, method and resolution in your question are used.",
     "Datasets": "Gene expression and other functional genomics studies in NCBI GEO.",
     "Grants": "NIH, NSF, European Commission, UKRI and Swiss National Science Foundation.",
     "Everything": ""}

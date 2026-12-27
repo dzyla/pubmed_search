@@ -12,6 +12,7 @@ from pathlib import Path
 import concurrent.futures
 from collections import OrderedDict
 import int8_codes
+import structure_query
 from aux_index import AuxIndex, PmcIndex
 from data_handler import fetch_specific_rows, build_sorted_intervals_from_metadata, clear_parquet_cache
 from identifiers import identifier_tokens, token_hash
@@ -394,6 +395,7 @@ class ChunkedSearcher:
         self.int8_dir = config.get("int8_directory") or int8_codes.int8_dir(self.embeddings_dir)
         self._int8_files = _Int8Files(self.int8_dir, _INT8_MAX_OPEN)
         self._dates: dict = {}          # parquet path -> (int16 days since 1970 per row, file signature)
+        self._structure_facts: dict = {}        # parquet path -> ({column: values}, signature)
         self._structure_columns: dict = {}      # parquet path -> (methods, resolutions, signature)
         self.was_updated = False
 
@@ -622,8 +624,39 @@ class ChunkedSearcher:
             if method:
                 keep &= np.array([method in m.split("; ") for m in methods[rows[valid]]], dtype=bool)
             if max_resolution:
-                keep &= np.nan_to_num(resolutions[rows[valid]], nan=np.inf) <= max_resolution + 1e-4
+                keep &= np.nan_to_num(resolutions[rows[valid]], nan=np.inf) <= max_resolution + 0.05     # "3 Å" includes 3.04
             out[pos[valid]] = keep
+        return out
+
+    def structures_preferred(self, gids, preferences) -> np.ndarray:
+        """Number of `preferences` (structure_query.Facts.preferences) each row's study meets."""
+        import pyarrow.parquet as pq
+        out = np.zeros(len(gids), dtype=np.int16)
+        columns = {"organism": "organism", "antibody": "antibody_organism", "method": "method"}
+        for stem, (pos, rows) in self._rows_by_stem(gids).items():
+            path = self._parquet_path(stem)
+            st = os.stat(path)
+            sig = (st.st_mtime_ns, st.st_size)
+            entry = self._structure_facts.get(path)
+            if entry is None or entry[1] != sig:
+                names = pq.read_schema(path).names
+                t = pq.read_table(path, columns=[c for c in [*columns.values(), "resolution"] if c in names]).to_pandas()
+                entry = ({c: t[c].astype("float32").to_numpy() if c == "resolution" else pd.Categorical(t[c].fillna(""))
+                          for c in t}, sig)
+                self._structure_facts[path] = entry
+            facts = entry[0]
+            valid = rows < len(facts["resolution"])
+            for kind, value in preferences:
+                if kind == "resolution":
+                    hit = np.nan_to_num(facts["resolution"][rows[valid]], nan=np.inf) <= value + 1e-4
+                elif columns.get(kind) in facts:
+                    column = facts[columns[kind]]
+                    pattern = re.compile(rf"(?:^|; )(?:{structure_query.PATTERN_OF.get(value, re.escape(value))})", re.IGNORECASE)
+                    met = np.array([bool(pattern.search(c)) for c in column.categories], dtype=bool)
+                    hit = met[column.codes[rows[valid]]]
+                else:
+                    continue
+                out[pos[valid]] += hit
         return out
 
     def load_all_dates(self):
@@ -1431,6 +1464,7 @@ def _newer_version(row: dict, kept: dict) -> bool:
         return False
 
 
+PREFERENCE_BOOST = 0.04       # Structures: per fact of the question the study meets (organism, method …)
 _NOT_PAPERS = {"ClinicalTrials", "Grants", "Structures", "GEO"}
 
 
@@ -1528,7 +1562,8 @@ def combined_search_orchestrator(
     """
     Orchestrates search across all sources with live deduplication.
     `exclude`: (source, corpus_id) pairs left out before any row is fetched.
-    `structure_filter`: (method or None, max resolution or None), applied to Structures only.
+    `structure_filter`: (method or None, max resolution or None, preferences), applied to Structures
+    only; studies meeting a preference (structure_query.Facts.preferences) move up.
 
     Optimisations vs. original:
     - Uses module-level ChunkedSearcher cache (no repeated metadata JSON reads / globs).
@@ -1751,8 +1786,14 @@ def _run_search(query_packed, configs, top_k, start_date, end_date, use_high_qua
                         c["score"], c["boost"] = e["score"], e["boost"]
                     c["matched_terms"] = e["matched_terms"]
         if filtered and candidates:
-            ok = searcher.structures_match([c["corpus_id"] for c in candidates], *structure_filter)
-            candidates = [c for c, keep in zip(candidates, ok) if keep]
+            method, max_resolution, preferences = structure_filter
+            if method or max_resolution:
+                ok = searcher.structures_match([c["corpus_id"] for c in candidates], method, max_resolution)
+                candidates = [c for c, keep in zip(candidates, ok) if keep]
+            if preferences and candidates:
+                for c, n in zip(candidates, searcher.structures_preferred([c["corpus_id"] for c in candidates], preferences)):
+                    c["score"] += PREFERENCE_BOOST * int(n)
+                    c["boost"] = c.get("boost", 0.0) + PREFERENCE_BOOST * int(n)
         for c in candidates:
             c["source"] = source_name
         return source_name, searcher, candidates

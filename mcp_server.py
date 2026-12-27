@@ -84,7 +84,9 @@ def build_mcp(search: SearchFn, stats: StatsFn, similar: SearchFn = None, max_to
             sources: Subset of ["PubMed", "BioRxiv", "MedRxiv", "arXiv", "ClinicalTrials", "Preprints",
                 "OpenAlex", "Grants", "Structures", "GEO"]; all except Grants, Structures and GEO if
                 omitted. OpenAlex = biology and medicine journals outside PubMed, including meeting
-                abstracts. Structures = PDB entries and EMDB maps; GEO = gene expression and other
+                abstracts. Structures = PDB entries and EMDB maps; For Structures, species, antibody
+                host, method and resolution are read from the query ("mouse antibody bound to X at 3 Å").
+                GEO = gene expression and other
                 functional genomics datasets.
             include_abstracts: Set false for a compact list (titles, links, labels only).
             structure_method: Structures only: "X-ray", "Cryo-EM" or "NMR".

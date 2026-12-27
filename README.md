@@ -81,14 +81,14 @@ Tools: `search_papers(query, top_k, start_date, end_date, sources, include_abstr
 
 | Source | What | Script (`update_database/`) |
 |---|---|---|
-| `Structures` | PDB entries and EMDB maps, one row per study; filters by method and resolution; finds entries by id (`8UT2`, `EMD-42356`) | `structures_update.py` |
+| `Structures` | PDB entries and EMDB maps, one row per study; filters by method and resolution; finds entries by id (`8UT2`, `EMD-42356`); reads species, antibody host, method and resolution from the question (`structure_query.py`) | `structures_update.py` |
 | `GEO` | NCBI GEO series | `geo_update.py` |
 | `Grants` | NIH RePORTER; NSF, European Commission (CORDIS), UKRI, Swiss National Science Foundation | `nih_grants_update.py`, `funders_update.py` |
 | `ClinicalTrials` | ClinicalTrials.gov; EU trials (CTIS) that are not registered there | `clinicaltrials_update.py`, `ctis_update.py` |
 
 Grants, Structures and GEO are searched only when chosen. `eval/structures_vs_rcsb.py`
 compares the structure search with RCSB's own (24 questions, relevant studies among the
-first ten): 8.0 vs 1.5 for plain-language questions, 9.4 vs 8.0 for expert keywords.
+first ten): 8.0 vs 1.5 for plain-language questions, 9.3 vs 8.0 for expert keywords.
 
 Weekly jobs run every day through `run_weekly.py`, which does nothing once a run of the
 week has succeeded; a failed or missed run is therefore repeated the next day.

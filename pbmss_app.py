@@ -471,6 +471,8 @@ if not final_results.empty:
                 _clear_selection()
                 st.rerun()
 
+    if view == "search" and meta.get("understood"):
+        st.caption("Read from your question for structures: " + "; ".join(meta["understood"]) + ".")
     if meta.get("query_bits") and view != "library":    # a library is searched once per theme
         ui_components.render_fingerprint(meta["query_bits"], similar=view == "similar")
 

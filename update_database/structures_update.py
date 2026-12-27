@@ -38,7 +38,7 @@ import structures_fetch as fetch  # noqa: E402
 
 LOOKBACK_DAYS = 14
 COLUMNS = ["record_id", "structure_id", "title", "abstract", "authors", "journal", "date", "pdb_ids", "emdb_ids",
-           "method", "resolution", "organism", "ligands", "citation_doi", "citation_pmid", "doi"]
+           "method", "resolution", "organism", "ligands", "citation_doi", "citation_pmid", "doi", "antibody_organism"]
 METHODS = {"X-RAY DIFFRACTION": "X-ray", "ELECTRON MICROSCOPY": "Cryo-EM", "SOLUTION NMR": "NMR",
            "SOLID-STATE NMR": "NMR", "ELECTRON CRYSTALLOGRAPHY": "Electron crystallography",
            "NEUTRON DIFFRACTION": "Neutron diffraction", "FIBER DIFFRACTION": "Fiber diffraction",
@@ -49,6 +49,11 @@ EMDB_METHODS = {"electronCrystallography": "Electron crystallography"}
 # Buffer, salt and cryoprotectant molecules that say nothing about the study.
 ADDITIVES = set("HOH DOD SO4 PO4 GOL EDO PEG PG4 PGE 1PE P6G 2PE PE4 CL NA K ACT ACY FMT DMS MPD MRD TRS EPE MES "
                 "IOD BR NO3 NH4 CIT FLC BME DTT IPA EOH MLI TLA SCN AZI UNX UNL IMD BCT CO3 PEU OXL BU3 PGO CAC".split())
+# Chains of antibodies, to find "mouse antibody bound to …"; other proteins also have heavy and light chains.
+ANTIBODY = re.compile(r"\bfabs?\b|antibod|nanobod|sybod|\bv[hl]h?h?\b|\bscfv|\bfv\b|\bmabs?\b|immunoglobulin|\bigg|"
+                      r"(heavy|light|kappa|lambda)[ -]chain", re.IGNORECASE)
+NOT_ANTIBODY = re.compile(r"myosin|clathrin|dynein|kinesin|ferritin|toxin|factor|coagulation|mhc|receptor|hydrogenase|"
+                          r"thrombin|cathepsin|plasmin|c4b|complement", re.IGNORECASE)
 NO_JOURNAL = ("to be published", "")
 
 
@@ -180,6 +185,8 @@ def group_row(key: str, entries: list, papers: dict) -> dict:
     lig = collections.Counter(x for e in entries for x in dict.fromkeys(e["ligands"]))
     organisms = [o for o, _ in collections.Counter(p[2] for p in prot.elements() if p[2]).most_common()]
 
+    hosts = [o for (n, _, o) in prot if o and ANTIBODY.search(n) and not NOT_ANTIBODY.search(n)]
+
     kind = listing([METHOD_WORDS.get(m, m + " structure") for m in methods], 3, ", ") or "Structure"
     span = "" if not res else (f" at {min(res):.1f} Å" if max(res) - min(res) < 0.05 else f" at {min(res):.1f}-{max(res):.1f} Å")
     count = f" ({len(entries)} entries)" if len(entries) > 1 else ""
@@ -213,7 +220,8 @@ def group_row(key: str, entries: list, papers: dict) -> dict:
             "pdb_ids": "; ".join(e["id"] for e in pdb), "emdb_ids": "; ".join(maps),
             "method": "; ".join(methods), "resolution": round(min(res), 2) if res else None,
             "organism": listing(organisms, 5), "ligands": "; ".join(i for (i, _), _ in lig.most_common(40)),
-            "citation_doi": cit["doi"], "citation_pmid": cit["pmid"], "doi": ""}
+            "citation_doi": cit["doi"], "citation_pmid": cit["pmid"], "doi": "",
+            "antibody_organism": "; ".join(dict.fromkeys(hosts))}
 
 
 def pubmed_papers(pmids: list, base: str) -> dict:
