@@ -67,6 +67,7 @@ server_thread.start()
 #########################################
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import mss_env  # noqa: E402  (machine-specific paths; see mss_env.py)
+from pubmed_release import split_by_release  # noqa: E402
 CONFIG_FILE = mss_env.pipeline_config()
 
 print(f"Loading configuration from {CONFIG_FILE}...")
@@ -173,7 +174,12 @@ def download_all_xmls(limit=None):
         print("Critical: No files found on FTP servers.")
         sys.exit(1)
 
-    all_files = base_files + updated_files_list
+    # A new yearly release must be built separately, never added to this index.
+    indexed = [robust_basename(f) for f in os.listdir(DEST_DF_FOLDER) if f.endswith(".parquet")]
+    all_files, held = split_by_release(base_files + updated_files_list, indexed)
+    if held:
+        print(f"PROBLEM: NCBI now serves another PubMed release ({held[0]} ... {held[-1]}, {len(held)} files); "
+              "not downloaded. Build it separately and swap it in.")
     print(f"Found {len(all_files)} total files (Base: {len(base_files)}, Updates: {len(updated_files_list)})")
     
     if limit is not None:
