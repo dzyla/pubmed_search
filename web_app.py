@@ -171,13 +171,46 @@ def byline(p: dict) -> str:
     return ", ".join(x for x in parts if x)
 
 
+def people(p: dict) -> tuple:
+    """([full name], whole): every author in order, as the paper gives them (where a surname starts cannot be told
+    reliably: Della Marca, Martinez Ceh). `whole` is False when the stored list was cut: bioRxiv and medRxiv lists
+    end at 600 characters, those of OpenAlex at 30 names."""
+    text = re.sub(r"(?<=\w)'(?=\w)", "\u2019", " ".join(_text(p.get("authors")).split()))      # keeps O'Brien whole
+    out = [f"{given} {family}".strip() for family, given in citations.parse_authors("" if text == "N/A" else text)]
+    if len(text) == 600:
+        return out[:-1], False                                  # the last name may be cut in the middle
+    return out, not (p.get("source") == "OpenAlex" and len(out) >= 30)
+
+
+def facts(p: dict) -> dict:
+    """The parts of a result line, each shown in its own way: where (journal or number), who, year."""
+    source, number = p.get("source"), _text(p.get("registry_id"))
+    journal = _text(p.get("journal"))
+    journal = catalog._SERVER_NAMES.get(journal.lower(), journal).rstrip(".")
+    journal = "" if journal == "N/A" else journal
+    who = ""                                                    # authors have their own line (`authors`)
+    where = journal
+    if source in ("Patents", "ClinicalTrials"):
+        where = number
+        who = catalog._authors_short(_text(p.get("authors")), keep=1).rstrip(".").replace(", et al", " and others")
+    elif source in ("GEO", "Proteins"):
+        where, who = number, ""
+    elif source == "Grants":
+        where, who = journal, number
+    elif source == "Structures":
+        ids = p.get("structure_ids") or [number]
+        where = ", ".join(ids[:2]) + (f" and {len(ids) - 2} more" if len(ids) > 2 else "")
+    return {"where": where, "who": who, "year": str(p.get("year") or ""), "journal": journal}
+
+
 def shown(answer: dict) -> dict:
     """Adds what the page displays (`show`) to every result and seed."""
     for group in ("results", "seeds"):
         for p in answer.get(group) or []:
             title = textclean.readable(_text(p.get("title"))) or "Untitled"
-            p["show"] = {"title": title if title.endswith("..") else title.rstrip("."), "by": byline(p),
-                         "authors": catalog._authors_short(_text(p.get("authors")), keep=12),
+            p["show"] = {"title": title if title.endswith("..") else title.rstrip("."), "by": byline(p), **facts(p),
+                         "authors": [] if p.get("source") in ("Patents", "ClinicalTrials", "GEO", "Proteins") else people(p)[0],
+                         "whole": people(p)[1],
                          "text": textclean.readable(_text(p.get("abstract")))}
     return answer
 

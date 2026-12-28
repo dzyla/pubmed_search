@@ -390,7 +390,6 @@ function drawTools() {
       simple() && S.kind !== "citations" ? viewSwitch() : null,
       h("label", {}, h("span", {class: "sr"}, "Sort by"), h("select", {onchange: e => { S.sort = e.target.value; drawList(); }},
         [["best", S.kind === "citations" ? "Listed order" : "Best match"], ["new", "Newest"], ...(papers ? [["cited", "Most cited"]] : [])].map(([v, t]) => h("option", {value: v, selected: v === S.sort}, t)))),
-      S.kind === "search" && !simple() ? btn("quiet", "Create alert", alertSheet) : null,
       h("div", {class: "switch", role: "group", "aria-label": "Show results as"},
         btn("", "List", () => setView(false), {"aria-pressed": String(!S.onmap)}), btn("", "Map", () => setView(true), {"aria-pressed": String(S.onmap)}))));
   const row = $(".tools .pills"), on = $('.pill[aria-pressed="true"]', row);
@@ -418,13 +417,27 @@ function headline() {
   return title || notes.length ? h("div", {class: "listhead"}, title ? h("h2", {}, title) : null, notes.map(t => h("p", {class: "muted"}, t)),
     title ? btn("link", "Back", () => history.back()) : null) : null;
 }
-const LABELS = new Set(["Has preprint", "Free full text", "Preprint", "Review", "Systematic review", "Meta-analysis", "RCT", "Granted", "Application", "Therapeutic antibody", "Has results"]);
+const PREPRINTS = TYPE_SOURCES.preprints;
+// Labels worth reading: "Published", "Has preprint" and the like are the rule, or stand on a button already
+const notable = p => (p.labels || []).filter(l => !["Retracted", "Published", "Has preprint", "Free full text"].includes(l) && !(l === "Preprint" && PREPRINTS.includes(p.source)) && !(p.source === "Grants"));
+// What kind of record it is, where papers and other records stand together; a journal's name already says "paper"
+const KIND_OF = {ClinicalTrials: "Clinical trial", Structures: "Structure", Proteins: "Protein", GEO: "Dataset", Patents: "Patent", Grants: "Grant"};
+const badge = p => KIND_OF[p.source] && (S.scope === "Everything" || (S.scope === "Papers" && p.source === "ClinicalTrials"))
+  ? h("span", {class: "src", style: `color:${cfg.colors[p.source] || ""}`}, KIND_OF[p.source]) : null;
 function meta(p) {
-  const labels = (p.labels || []).filter(l => l !== "Retracted" && (LABELS.has(l) || !isPaper(p)));
-  const c = cites(p);
-  return [(p.labels || []).includes("Retracted") || p.retracted ? h("span", {class: "bad"}, "Retracted. ") : null,
-    S.scope === "Everything" || p.source === "ClinicalTrials" ? h("span", {class: "src", style: `color:${cfg.colors[p.source] || ""}`}, (cfg.names[p.source] || p.source) + ". ") : null,
-    p.show.by, labels.length ? ". " + labels.join(", ") : "", S.sort === "cited" && c != null ? `. Cited ${fmt(c)} ${c === 1 ? "time" : "times"}` : ""];
+  const c = cites(p), extra = notable(p);
+  return [p.retracted || (p.labels || []).includes("Retracted") ? h("span", {class: "bad"}, "Retracted") : null,
+    badge(p),
+    p.show.where ? h("span", {class: isPaper(p) && p.source !== "ClinicalTrials" ? "where journal" : "where"}, p.show.where) : null, p.show.year ? h("span", {class: "y2"}, p.show.year) : null,
+    p.show.who ? h("span", {}, p.show.who) : null, p.source === "Structures" && p.show.journal ? h("span", {class: "journal"}, p.show.journal) : null, extra.length ? h("span", {}, extra.join(", ")) : null,
+    (p.labels || []).includes("Free full text") ? h("span", {class: "free"}, "Free full text") : null,
+    S.sort === "cited" && c != null ? h("span", {}, `Cited by ${fmt(c)}`) : null];
+}
+// Every author. Only lists of over 100 names (large consortia) are shortened here; the open paper shows them all
+function authorLine(p) {
+  const n = p.show.authors || [];
+  if (!n.length) return null;
+  return h("span", {class: "au"}, n.length > 100 ? `${n.slice(0, 60).join(", ")}, ${fmt(n.length - 61)} more, ${n[n.length - 1]}` : n.join(", "), p.show.whole ? "" : " and others");
 }
 const nothingText = () => activeFilters() ? "Nothing close to your question meets these choices. Loosen one of them, or clear the filters."
   : "Nothing matched. Describe the topic in a full sentence, or search in Everything.";
@@ -437,10 +450,11 @@ function drawList() {
   const row = p => {
     const id = idOf(p), on = id === S.sel;
     return h("div", {class: "row" + (on ? " on" : ""), "data-id": id},
+      h("span", {class: "y", "aria-hidden": "true"}, p.show.year),
+      h("button", {type: "button", "aria-current": on ? "true" : null, onclick: () => pick(id)}, h("span", {class: "t"}, p.show.title), h("span", {class: "m"}, meta(p)), authorLine(p)),
+      h("span", {class: "num", "aria-hidden": "true"}, p.n),
       h("label", {}, h("input", {type: "checkbox", checked: S.tick.has(id), "aria-label": "Select " + p.show.title,
-        onchange: e => { e.target.checked ? S.tick.add(id) : S.tick.delete(id); drawSelected(); if (S.pane === "export") drawPane(); }})),
-      h("button", {type: "button", "aria-current": on ? "true" : null, onclick: () => pick(id)}, h("span", {class: "t"}, p.show.title), h("span", {class: "m"}, meta(p))),
-      h("span", {class: "num", "aria-hidden": "true"}, p.n));
+        onchange: e => { e.target.checked ? S.tick.add(id) : S.tick.delete(id); drawSelected(); if (S.pane === "export") drawPane(); }})));
   };
   const body = themes.length ? themes.map((t, i) => { const mine = r.filter(p => p.theme === i); return mine.length ? [h("h3", {class: "theme"}, `Like “${t.label}”`), mine.map(row)] : ""; }) : r.map(row);
   const nothing = r.length ? "" : nothingText();
@@ -483,26 +497,28 @@ function drawPaneAll() {
 function paper(p) {
   if (!p) return null;
   const c = cites(p), links = (p.links && p.links.length ? p.links : p.url ? [{label: "Open", url: p.url}] : []).filter(l => safe(l.url));
-  const LINK = {DOI: "Open paper"};
+  const LINK = {DOI: "Open paper"}, paperlike = isPaper(p) || p.source === "Structures", lines = notable(p);
+  if ((p.matched_terms || []).length) lines.push("Contains " + p.matched_terms.map(asTyped).join(", "));
+  const names = p.show.authors || [];
+  const people = h("p", {class: names.length > 80 ? "people many" : "people", tabindex: names.length > 80 ? "0" : null},
+    names.join(", "), p.show.whole ? "" : " and others (the stored list ends here)");
   const art = h("article", {},
     p.retracted ? h("p", {class: "warn"}, "This paper has been retracted.") : null,
+    h("p", {class: "from"}, badge(p), h("strong", {class: paperlike && p.show.journal && p.source !== "ClinicalTrials" ? "journal" : null}, (paperlike ? p.show.journal : p.show.where) || (p.source === "Structures" ? p.show.where : cfg.names[p.source] || p.source)), h("span", {}, p.date ? day(p.date) : p.show.year)),
     h("h2", {}, p.show.title),
-    h("div", {class: "muted"}, p.show.authors && !["Patents", "ClinicalTrials"].includes(p.source) ? h("div", {}, p.show.authors) : null,
-      h("div", {}, isPaper(p) || p.source === "Structures" ? [p.journal !== "N/A" ? p.journal : "", p.date ? day(p.date) : p.year].filter(Boolean).join(", ") : p.show.by,
-        " (", h("span", {class: "src", style: `color:${cfg.colors[p.source] || ""}`}, cfg.names[p.source] || p.source), ")"),
-      h("div", {}, [...(p.labels || []).filter(l => l !== "Retracted"), c != null ? `Cited ${fmt(c)} ${c === 1 ? "time" : "times"}` : null,
-        (p.matched_terms || []).length ? "Contains " + p.matched_terms.map(asTyped).join(", ") : null].filter(Boolean).join(", "))),
-    links.length ? h("div", {class: "links"}, links.map((l, i) => out(l.url, LINK[l.label] || l.label, i ? "btn" : "btn main"))) : null,
-    h("p", {class: "abstract"}, p.show.text ? marked(p.show.text) : "No abstract is available for this record."),
+    names.length ? people : null,
+    lines.length ? h("p", {class: "facts"}, lines.join(", ")) : null,
+    links.length ? h("div", {class: "links"}, links.map((l, i) => out(l.url, LINK[l.label] || l.label, i ? "also" : "btn main"))) : null,
+    h("p", {class: "abstract"}, p.show.text ? ["Structures", "Proteins", "GEO"].includes(p.source) ? p.show.text : marked(p.show.text) : "No abstract is available for this record."),
     h("div", {class: "acts"},
       p.ref ? btn("link", "Find similar", () => similar([p.ref])) : null,
-      p.ref && isPaper(p) ? [btn("link", "Cited by", () => citedBy(p, "cited_by")), btn("link", "References", () => citedBy(p, "references"))] : null,
+      p.ref && isPaper(p) ? [btn("link", c != null ? `Cited by ${fmt(c)}` : "Cited by", () => citedBy(p, "cited_by")), btn("link", "References", () => citedBy(p, "references"))] : null,
       btn("link", "Copy citation", async () => { try { copy((await api("cite", {papers: [p], style: style()})).text, `Citation copied (${style()})`); } catch (e) { toast(e.message); } })),
     h("div", {class: "study", hidden: true}));
   sameStudy(p, $(".study", art));
   return art;
 }
-// Words of the question in the abstract, so that a reader sees at once why it was found
+// The sentence of the abstract that shares most words with the question: where to start reading
 const COMMON = new Set("about after also among and are because been before being between both but can cause causes could did does during each effect effects find for from had has have how into its many may more most much not of on other over play role some studies study such than that the their them then there these they this those through under use used using was were what when where which while who why will with within without would".split(" "));
 function marked(text) {
   if (S.kind !== "search") return text;
@@ -510,7 +526,11 @@ function marked(text) {
   if (!words.length || S.q.length > 400) return text;                       // a pasted abstract would mark everything
   const stem = w => (w.length > 5 ? w.replace(/(ies|es|s|y|ing|ed)$/, "") : w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const re = new RegExp(`(?<![\\p{L}\\p{N}])((?:${words.map(stem).join("|")})[\\p{L}]{0,4})(?![\\p{L}\\p{N}])`, "giu");
-  return text.split(re).map((t, i) => i % 2 ? h("mark", {}, t) : t);
+  const parts = text.split(/(?<=[.!?])(\s+)(?=[\p{Lu}\p{N}(])/u);              // sentences, and the spaces between them
+  if (parts.length < 5) return text;
+  const score = parts.map(t => { const hit = new Set((t.match(re) || []).map(w => w.toLowerCase().slice(0, 5))); return hit.size + hit.size / (t.length + 1); });
+  const best = Math.max(...score), at = score.indexOf(best);
+  return best < Math.min(2, words.length) ? text : parts.map((t, i) => i === at ? h("mark", {title: "Closest to the words of your question"}, t) : t);
 }
 const asTyped = t => (S.q.match(/[A-Za-z0-9][A-Za-z0-9-]*/g) || []).find(w => w.replaceAll("-", "").toLowerCase() === t) || t;
 const style = () => cfg.styles.includes(prefs().cite_style) ? prefs().cite_style : "APA";
@@ -735,7 +755,8 @@ function alertsSheet() {
   const forget = t => { save({alerts: (prefs().alerts || []).filter(a => a.token !== t)}); alertsSheet(); };
   const link = h("input", {type: "text", placeholder: "https://…/feed.xml"}), err = h("p", {class: "bad", role: "alert"});
   sheet("Alerts", h("p", {class: "muted"}, "Each alert is a private feed of new papers, checked every night. Anyone with its link can read it. Alerts nobody reads for 6 months are removed."),
-    mine.length ? null : h("p", {}, "No alerts yet. Search for something, then choose Create alert above the results."),
+    S.view === "results" && S.kind === "search" ? h("div", {}, btn("btn main", "Create alert for this search", alertSheet)) : null,
+    mine.length ? null : h("p", {}, "No alerts yet. ", S.view === "results" ? "" : "Search for something first, then come back here."),
     mine.map(a => {
       const news = h("div", {}, h("p", {class: "muted"}, "Loading…"));
       api("alerts/" + a.token).then(i => news.replaceChildren(i.items.length ? h("ul", {}, i.items.slice(0, 5).map(p => h("li", {}, out(p.url || (p.doi ? "https://doi.org/" + p.doi : ""), p.title) || p.title))) : h("p", {class: "muted"}, "No new papers yet.")),

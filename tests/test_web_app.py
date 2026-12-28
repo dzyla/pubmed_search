@@ -54,7 +54,9 @@ def test_search_passes_filters_and_orders_the_dates(web):
     body = web.calls[-1][2]
     assert (body["start_date"], body["end_date"]) == ("2020-12-31", "2025-01-01") and body["sources"] == ["PubMed"]
     assert r.json()["results"][0]["show"] == {"title": "Structure of F", "by": "Zyla et al., Nat Commun 2026",
-                                              "authors": "Zyla, D., Marca, R., Saphire, E.", "text": "Text."}
+                                              "where": "Nat Commun", "who": "", "year": "2026", "journal": "Nat Commun",
+                                              "authors": ["D. Zyla", "R. Marca", "E. Saphire"], "whole": True,
+                                              "text": "Text."}
 
 
 @pytest.mark.parametrize("record, expected", [
@@ -65,6 +67,18 @@ def test_search_passes_filters_and_orders_the_dates(web):
     ({"source": "BioRxiv", "journal": "bioRxiv", "authors": "Lee, C.", "year": 2024}, "Lee, bioRxiv 2024")])
 def test_byline(record, expected):
     assert web_app.byline(record) == expected
+
+
+@pytest.mark.parametrize("record, where, who", [
+    ({"source": "Structures", "authors": "Bajic, G.; Schmidt, A.", "journal": "Cell", "structure_ids": ["7JIX", "7JIY", "7JIZ"]},
+     "7JIX, 7JIY and 1 more", ""),
+    ({"source": "Patents", "authors": "Genentech Inc", "registry_id": "US-1-B2", "journal": "Patent"}, "US-1-B2", "Genentech Inc"),
+    ({"source": "GEO", "registry_id": "GSE1", "authors": "N/A", "journal": "NCBI GEO"}, "GSE1", ""),
+    ({"source": "Grants", "registry_id": "R01AI1", "authors": "Lee, C.", "journal": "NIH RePORTER (NIAID)"}, "NIH RePORTER (NIAID)", "R01AI1"),
+    ({"source": "BioRxiv", "journal": "biorxiv", "authors": "N/A"}, "bioRxiv", "")])
+def test_result_line_parts(record, where, who):
+    got = web_app.facts(record)
+    assert (got["where"], got["who"]) == (where, who)
 
 
 def test_structures_of_the_same_study_must_link_to_the_paper(web, monkeypatch):
@@ -141,3 +155,13 @@ def test_database_colours_are_readable_on_a_selected_result():
     for color in catalog.SOURCE_COLORS.values():
         c = web_app._readable(color)
         assert (web_app._light("#ECE8F5") + 0.05) / (web_app._light(c) + 0.05) >= 4.5
+
+
+def test_people_shows_everyone_and_never_a_wrong_last_author():
+    names, whole = web_app.people({"source": "PubMed", "authors": "Ann O'Brien; Roberta Della Marca; Sam Hill Jr"})
+    assert names == ["Ann O\u2019Brien", "Roberta Della Marca", "Sam Hill Jr"]
+    assert whole
+    cut = {"source": "BioRxiv", "authors": ("Lee, C.; " * 80)[:600], "journal": "bioRxiv"}      # as stored: cut at 600 characters
+    assert web_app.people(cut)[1] is False and set(web_app.people(cut)[0]) == {"C. Lee"}
+    assert web_app.people({"source": "OpenAlex", "authors": ", ".join(["Ann Lee"] * 30)})[1] is False
+    assert web_app.people({"source": "GEO", "authors": "N/A"})[0] == []
