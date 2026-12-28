@@ -92,6 +92,22 @@ def build_links(row) -> list:
     if geo:
         return [("GEO", f"https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc={geo}")] + _publications(row)
 
+    protein = _clean(row.get("protein_id"))
+    if protein.startswith("CHEMBL"):
+        return [("ChEMBL", f"https://www.ebi.ac.uk/chembl/explore/compound/{protein}")]
+    if protein:
+        viral = re.search(r"vir(?:us|inae|idae)|phage", _clean(row.get("organism")), re.IGNORECASE)      # not in AlphaFold DB
+        return ([("UniProt", f"https://www.uniprot.org/uniprotkb/{protein}/entry")]
+                + ([] if viral else [("AlphaFold", f"https://alphafold.ebi.ac.uk/entry/{protein}")])
+                + [(i, f"https://www.rcsb.org/structure/{i}") for i in _ids(row.get("pdb_ids"))[:MAX_STRUCTURE_LINKS]]
+                + _publications(row))
+
+    patent = _clean(row.get("patent_id"))
+    if patent:
+        plain = patent.replace("-", "")
+        return [("Google Patents", f"https://patents.google.com/patent/{plain}/en"),
+                ("SureChEMBL", f"https://www.surechembl.org/patent/{patent}")]
+
     grant = _clean(row.get("grant_id"))
     if grant and _clean(row.get("grant_url")).startswith("https://"):
         return [(_clean(row.get("funder")) or "Grant", _clean(row.get("grant_url")))]
@@ -154,7 +170,7 @@ def publication_status(row) -> str:
     """'Published' (a journal version exists), 'Preprint' (not yet), or '' for grants,
     trials and conference abstracts, where neither applies."""
     source = _clean(row.get("source"))
-    if source in ("Grants", "ClinicalTrials", "Structures", "GEO"):
+    if source in ("Grants", "ClinicalTrials", "Structures", "GEO", "Proteins", "Patents"):
         return ""
     if source in (*_PREPRINT_SERVERS, "Preprints", "arXiv"):
         return "Published" if _clean(row.get("published_doi")) or _clean(row.get("published_pmid")) else "Preprint"
@@ -180,6 +196,14 @@ def badges(row) -> list:
         n = _clean(row.get("n_samples")).split(".")[0]
         kinds = _ids(row.get("data_type"))
         return kinds[:2] + ([f"{int(n):,} samples"] if n.isdigit() and int(n) > 1 else [])
+    if _clean(row.get("protein_id")):
+        n = len(_ids(row.get("pdb_ids")))
+        return ([f"{n}{'+' if n >= 40 else ''} structure{'s' if n > 1 else ''}"] if n else []) + \
+            (["Therapeutic antibody"] if _clean(row.get("protein_id")).startswith("CHEMBL") else [])
+    if _clean(row.get("patent_id")):
+        numbers = _ids(row.get("patent_numbers"))
+        granted = any(re.search(r"-(?:B\d?|C\d?)$", n) for n in numbers)
+        return ["Granted" if granted else "Application"] + ([f"{len(numbers)} filings"] if len(numbers) > 1 else [])
     if _clean(row.get("grant_id")):
         return [x for x in (_clean(row.get("activity_code")), _clean(row.get("ic"))) if x]
     if _clean(row.get("nct_id")):

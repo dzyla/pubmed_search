@@ -59,6 +59,8 @@ SOURCES = {
     "Structures": ("structures_embed", "structures_df", None,
                    ["title", "abstract", "pdb_ids", "emdb_ids", "ligands"]),
     "GEO": ("geo_embed", "geo_df", None, ["title", "abstract", "geo_id", "bioproject"]),
+    "Proteins": ("proteins_embed", "proteins_df", None, ["title", "abstract", "accessions", "pdb_ids"]),
+    "Patents": ("patents_embed", "patents_df", None, ["title", "abstract", "patent_numbers"]),
 }
 
 

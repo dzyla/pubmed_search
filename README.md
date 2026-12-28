@@ -1,8 +1,8 @@
 # Manuscript Search
 
 Semantic search over ~50 million scientific abstracts, trial registrations, grants,
-protein structures and datasets (PubMed, bioRxiv, medRxiv, arXiv, ClinicalTrials.gov,
-PDB/EMDB, NCBI GEO and research funders) —
+protein structures, proteins, patents and datasets (PubMed, bioRxiv, medRxiv, arXiv,
+ClinicalTrials.gov, PDB/EMDB, UniProt, SureChEMBL, NCBI GEO and research funders) —
 [manuscript-search.org](https://manuscript-search.org). Describe a finding
 or paste an abstract; papers are ranked by meaning, not keywords.
 
@@ -73,20 +73,23 @@ Local stdio bridge (for clients without remote MCP support):
   "env": {"MSS_API_KEY": "<key>"}}}}
 ```
 Tools: `search_papers(query, top_k, start_date, end_date, sources, include_abstracts)`
-(sources: PubMed, BioRxiv, MedRxiv, arXiv, ClinicalTrials, Preprints, OpenAlex, Grants, Structures, GEO),
+(sources: PubMed, BioRxiv, MedRxiv, arXiv, ClinicalTrials, Preprints, OpenAlex, Grants, Structures, GEO,
+Proteins, Patents),
 `find_similar(paper_refs, …)`, `find_papers_like(paper_ids, …)`,
 `get_citations(paper, direction)` and `database_info()`.
 
-## Structures, datasets, grants
+## Structures, proteins, patents, datasets, grants
 
 | Source | What | Script (`update_database/`) |
 |---|---|---|
 | `Structures` | PDB entries and EMDB maps, one row per study; filters by method and resolution; finds entries by id (`8UT2`, `EMD-42356`); reads species, antibody host, method and resolution from the question (`structure_query.py`) | `structures_update.py` |
 | `GEO` | NCBI GEO series | `geo_update.py` |
+| `Proteins` | UniProt/Swiss-Prot entries with a description, one row per protein (same name and function in several species or strains is one row, all accessions are searchable); therapeutic antibodies and antibody-drug conjugates from ChEMBL | `proteins_update.py` |
+| `Patents` | Biomedical patent families with a US, European or WIPO member, one row per invention, from SureChEMBL; abstracts from Europe PMC, which has them only up to about 2012. Newer patents are found by title, field, genes, diseases and mechanisms | `patents_update.py` |
 | `Grants` | NIH RePORTER; NSF, European Commission (CORDIS), UKRI, Swiss National Science Foundation | `nih_grants_update.py`, `funders_update.py` |
 | `ClinicalTrials` | ClinicalTrials.gov; EU trials (CTIS) that are not registered there | `clinicaltrials_update.py`, `ctis_update.py` |
 
-Grants, Structures and GEO are searched only when chosen. `eval/structures_vs_rcsb.py`
+Grants, Structures, GEO, Proteins and Patents are searched only when chosen. `eval/structures_vs_rcsb.py`
 compares the structure search with RCSB's own (24 questions, relevant studies among the
 first ten): 8.0 vs 1.5 for plain-language questions, 9.3 vs 8.0 for expert keywords.
 

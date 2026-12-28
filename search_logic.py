@@ -24,7 +24,7 @@ LOGGER = logging.getLogger(__name__)
 # Module-level constants
 # ---------------------------------------------------------------------------
 _SOURCE_NAMES = ("PubMed", "BioRxiv", "MedRxiv", "arXiv", "ClinicalTrials", "Preprints", "Grants", "OpenAlex",
-                 "Structures", "GEO")
+                 "Structures", "GEO", "Proteins", "Patents")
 _PREPRINT_DOI_PREFIXES = ("10.1101/", "10.64898/")     # bioRxiv/medRxiv (old and new prefix)
 
 # ---------------------------------------------------------------------------
@@ -1420,6 +1420,8 @@ RESULT_COLUMNS = [
     "citation_doi", "citation_pmid",
     # GEO datasets
     "geo_id", "data_type", "n_samples",
+    # UniProt proteins and therapeutic antibodies; patent families
+    "protein_id", "gene", "patent_id", "patent_numbers", "patent_topics",
     "corpus_id",   # global row id; within PubMed, a larger id = a newer record version
     "matched_terms",   # identifier tokens of the query found in this document
 ]
@@ -1464,8 +1466,25 @@ def _newer_version(row: dict, kept: dict) -> bool:
         return False
 
 
+GENE_BOOST = 0.06             # Proteins: the protein of a gene named in the query, above those mentioning it
 PREFERENCE_BOOST = 0.04       # Structures: per fact of the question the study meets (organism, method …)
-_NOT_PAPERS = {"ClinicalTrials", "Grants", "Structures", "GEO"}
+_NOT_PAPERS = {"ClinicalTrials", "Grants", "Structures", "GEO", "Proteins", "Patents"}
+
+
+def _genes_named(query_text) -> set:
+    """Words of the query that can be gene names: SLAMF1, IL-6, EGFR, or a query of a single word."""
+    words = re.findall(r"[A-Za-z0-9][A-Za-z0-9\-]*", query_text or "")
+    return {w.replace("-", "").lower() for w in words
+            if len(w) > 2 and (len(words) == 1 or (w[0].isalpha() and re.search(r"[A-Z0-9]", w[1:])))}
+
+
+def _boost_named_genes(df: pd.DataFrame, genes: set) -> pd.DataFrame:
+    named = ((df["source"] == "Proteins")
+             & df["gene"].fillna("").astype(str).str.replace("-", "").str.lower().isin(genes))
+    if named.any():
+        human = df["organism"].fillna("").astype(str).str.startswith("Homo sapiens")
+        df["score"] += GENE_BOOST * named + GENE_BOOST / 3 * (named & human)
+    return df
 
 
 def _add_or_merge(rows: list, seen: dict, row: dict) -> bool:
@@ -1479,7 +1498,7 @@ def _add_or_merge(rows: list, seen: dict, row: dict) -> bool:
     """
     # Trials, grants, structures and datasets have no DOI; their registry number identifies them.
     doi = (_norm_doi(row.get("doi")) or str(row.get("nct_id") or "").strip().lower()
-           or next((f"{kind}:{row[kind]}".lower() for kind in ("grant_id", "structure_id", "geo_id") if row.get(kind)), ""))
+           or next((f"{kind}:{row[kind]}".lower() for kind in ("grant_id", "structure_id", "geo_id", "protein_id", "patent_id") if row.get(kind)), ""))
     published = _norm_doi(row.get("published_doi"))
     title = str(row.get("title") or "").strip().lower()
     title_key = _title_key(title)
@@ -1757,6 +1776,7 @@ def _run_search(query_packed, configs, top_k, start_date, end_date, use_high_qua
             common |= s.common_tokens(token_hashes)
         token_hashes = {t: h for t, h in token_hashes.items() if t not in common}
 
+    genes = _genes_named(query_text)
     searchers: dict = {}
     all_global_candidates = []
 
@@ -1890,7 +1910,10 @@ def _run_search(query_packed, configs, top_k, start_date, end_date, use_high_qua
 
         # Rows come back grouped by parquet file in completion order; restore score
         # order so the top_k cut-off and dedup keep the best-scoring rows.
-        combined_batch_df = pd.concat(batch_dfs, ignore_index=True).sort_values(
+        combined_batch_df = pd.concat(batch_dfs, ignore_index=True)
+        if genes and "Proteins" in candidates_by_source:
+            combined_batch_df = _boost_named_genes(combined_batch_df, genes)
+        combined_batch_df = combined_batch_df.sort_values(
             "score", ascending=False, kind="stable"
         )
 
@@ -1906,7 +1929,9 @@ def _run_search(query_packed, configs, top_k, start_date, end_date, use_high_qua
 
         # Quality filter
         if use_high_quality:
-            qual_mask = combined_batch_df["abstract"].str.len() > 75
+            # A test for papers; a protein or patent is complete with one line of text.
+            qual_mask = ((combined_batch_df["abstract"].str.len() > 75)
+                         | combined_batch_df["source"].isin(("Proteins", "Patents")))
             combined_batch_df = combined_batch_df[qual_mask.fillna(False)]
 
         # Live dedup (also merges a preprint with its published version)

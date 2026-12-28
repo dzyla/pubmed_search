@@ -40,6 +40,8 @@ SOURCES = {
     "Grants": ("grants_embed", "grants_df", None),
     "Structures": ("structures_embed", "structures_df", None),
     "GEO": ("geo_embed", "geo_df", None),
+    "Proteins": ("proteins_embed", "proteins_df", None),
+    "Patents": ("patents_embed", "patents_df", None),
     "Preprints": ("preprints_embed", "preprints_df", None),
     "arXiv": ("arxiv_embed", "arxiv_df", None),
     "OpenAlex": ("openalex_embed", "openalex_df", None),

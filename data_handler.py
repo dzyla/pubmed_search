@@ -33,6 +33,8 @@ _WISHLIST = frozenset({
     "structure_id", "pdb_ids", "emdb_ids", "method", "resolution", "organism", "ligands",
     "citation_doi", "citation_pmid",           # Structures
     "geo_id", "data_type", "n_samples",        # GEO
+    "protein_id", "gene",                      # Proteins
+    "patent_id", "patent_numbers", "patent_topics",       # Patents
 })
 
 

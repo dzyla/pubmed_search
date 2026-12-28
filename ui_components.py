@@ -24,32 +24,60 @@ INK, EOSIN, MUTED, RULE, GLASS = "#2A2250", "#C8336B", "#6D6884", "#DDD9E8", "#F
 # Methyl green (a classic counterstain) for trials, keeping the histology palette.
 SOURCE_COLORS = {"PubMed": INK, "BioRxiv": EOSIN, "MedRxiv": "#7A6FB0", "arXiv": "#B7832F",
                  "ClinicalTrials": "#3E7D63", "Preprints": "#A0507A", "Grants": "#56708F",
-                 "OpenAlex": "#8C5A3C", "Structures": "#2F7F93", "GEO": "#6B7A2E"}
+                 "OpenAlex": "#8C5A3C", "Structures": "#2F7F93", "GEO": "#6B7A2E",
+                 "Proteins": "#7D4E9E", "Patents": "#8A6D1F"}
 SOURCE_NAMES = {"PubMed": "PubMed", "BioRxiv": "bioRxiv", "MedRxiv": "medRxiv", "arXiv": "arXiv",
                 "ClinicalTrials": "Clinical trials", "Preprints": "Other preprints", "OpenAlex": "Other journals",
                 "Grants": "Grants", "Structures": "Structures (PDB, EMDB)", "GEO": "GEO datasets",
+                "Proteins": "Proteins (UniProt, ChEMBL)", "Patents": "Patents",
                 "External": "Not in this index"}
 PAPER_SOURCES = ["PubMed", "BioRxiv", "MedRxiv", "arXiv", "Preprints", "OpenAlex", "ClinicalTrials"]
 # "Search in": what each choice searches, and an example of what to type
-SCOPES = {"Papers": PAPER_SOURCES, "Structures": ["Structures"], "Datasets": ["GEO"], "Grants": ["Grants"],
-          "Everything": PAPER_SOURCES + ["Structures", "GEO", "Grants"]}
+SCOPES = {"Papers": PAPER_SOURCES, "Structures": ["Structures"], "Proteins": ["Proteins"], "Datasets": ["GEO"],
+          "Patents": ["Patents"], "Grants": ["Grants"],
+          "Everything": PAPER_SOURCES + ["Structures", "Proteins", "GEO", "Patents", "Grants"]}
 SCOPE_ICONS = {"Papers": ":material/article:", "Structures": ":material/deployed_code:", "Datasets": ":material/dataset:",
+               "Proteins": ":material/genetics:", "Patents": ":material/gavel:",
                "Grants": ":material/payments:", "Everything": ":material/select_all:"}
 SCOPE_EXAMPLES = {
     "Papers": "e.g. How do potent monoclonal antibodies neutralize measles virus, "
               "and which epitopes on the fusion protein do they target?",
     "Structures": "e.g. Mouse antibody bound to influenza hemagglutinin, better than 3 Å\nor an entry: 8UT2, EMD-42356",
+    "Proteins": "e.g. Viral protein that blocks interferon signalling\nor therapeutic antibody against IL-6; or an accession: P69353",
+    "Patents": "e.g. Stabilized prefusion RSV F protein vaccine\nor a number: US-8563002-B2",
     "Datasets": "e.g. Single-cell RNA sequencing of human heart failure\nor an accession: GSE145154",
     "Grants": "e.g. Engineering enzymes that break down plastic waste",
     "Everything": "e.g. How does the lysosomal channel TMEM175 contribute to Parkinson's disease?"}
 SCOPE_NOTES = {
     "Papers": "",
     "Structures": "PDB entries and EMDB maps, one result per study. Species, method and resolution in your question are used.",
+    "Proteins": "Curated protein descriptions from UniProt, one result per protein, and therapeutic antibodies from ChEMBL.",
+    "Patents": "Biomedical patents and applications, one result per invention. Abstracts are available up to 2012; "
+               "later ones are found by title, field and the genes and diseases they name.",
     "Datasets": "Gene expression and other functional genomics studies in NCBI GEO.",
     "Grants": "NIH, NSF, European Commission, UKRI and Swiss National Science Foundation.",
     "Everything": ""}
 
 SCOPE_OF_LINK = {s.lower(): s for s in SCOPES}          # ?in=structures
+
+
+def available_scopes(stats: dict) -> dict:
+    """SCOPES with only the databases the backend holds; all of them while it does not answer."""
+    loaded = set(stats.get("sources") or {})
+    if not loaded:
+        return SCOPES
+    found = {name: [s for s in members if s in loaded] for name, members in SCOPES.items()}
+    return {name: members for name, members in found.items() if members}
+
+
+def _kinds(stats: dict) -> str:
+    """'papers, preprints, … and datasets': what the loaded databases hold."""
+    loaded = set(stats.get("sources") or {}) or set(SCOPES["Everything"])
+    kinds = [("papers", {"PubMed", "OpenAlex"}), ("preprints", {"BioRxiv", "MedRxiv", "arXiv", "Preprints"}),
+             ("clinical trials", {"ClinicalTrials"}), ("grants", {"Grants"}), ("structures", {"Structures"}),
+             ("proteins", {"Proteins"}), ("patents", {"Patents"}), ("datasets", {"GEO"})]
+    names = [name for name, sources in kinds if sources & loaded]
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]])) if names else "records"
 
 
 def scope_for(sources) -> str:
@@ -58,7 +86,7 @@ def scope_for(sources) -> str:
     return next((name for name, members in SCOPES.items() if chosen <= set(members)), "Everything") if chosen else "Papers"
 
 
-_NO_CITATIONS = {"arXiv", "ClinicalTrials", "Grants", "Structures", "GEO", "External"}   # no Crossref DOI to count citations for
+_NO_CITATIONS = {"arXiv", "ClinicalTrials", "Grants", "Structures", "GEO", "Proteins", "Patents", "External"}   # no Crossref DOI to count citations for
 _SERVER_NAMES = {"biorxiv": "bioRxiv", "medrxiv": "medRxiv"}
 
 _CSS = f"""
@@ -188,9 +216,8 @@ def _round_millions(n: int) -> str:
 
 def render_header(stats: dict, active_users: int):
     total = stats.get("total_papers", 0)
-    lead = (f"Search <strong>{_round_millions(total)}</strong> papers, preprints, clinical trials, "
-            f"grants, structures and datasets by meaning, not keywords." if total else
-            "Search papers, preprints, clinical trials, grants, structures and datasets by meaning, not keywords.")
+    lead = (f"Search <strong>{_round_millions(total)}</strong> {_kinds(stats)} by meaning, not keywords." if total else
+            f"Search {_kinds(stats)} by meaning, not keywords.")
     people = f"{active_users} {'person' if active_users == 1 else 'people'} searching now"
     # The title starts a fresh search (a full reload drops the query and results).
     st.markdown(
@@ -302,6 +329,12 @@ def render_entry(row, rank: int, citations, top_score: float, term_display: dict
                                     f"Released {when}." if when else "") if x)
     elif str(row.get("source")) == "GEO":
         cite = f"<em>NCBI GEO</em> {_e(row.get('registry_id') or row.get('geo_id') or '')}{', released ' + when if when else ''}."
+    elif str(row.get("source")) == "Proteins":
+        cite = f"<em>{journal}</em> {_e(row.get('registry_id') or row.get('protein_id') or '')}."
+    elif str(row.get("source")) == "Patents":
+        owner = _e(_authors_short(row.get("authors"), keep=2)).rstrip(".")
+        cite = (f"{owner + '. ' if owner else ''}<em>Patent</em> {_e(row.get('registry_id') or row.get('patent_id') or '')}"
+                f"{', first published ' + when if when else ''}.")
     else:
         cite = None
     cite = cite or " ".join(p for p in (
@@ -354,7 +387,7 @@ def render_entry(row, rank: int, citations, top_score: float, term_display: dict
         unsafe_allow_html=True,
     )
     if len(abstract) > 320:
-        with st.container(key=f"abstract_{rank}"), st.expander("Read the full description" if str(row.get("source")) in ("Structures", "GEO")
+        with st.container(key=f"abstract_{rank}"), st.expander("Read the full description" if str(row.get("source")) in ("Structures", "GEO", "Proteins", "Patents")
                                                                  else "Read the full abstract"):
             st.markdown(f'<div class="mss-abstract">{_e(abstract)}</div>', unsafe_allow_html=True)
 
@@ -460,7 +493,8 @@ def generate_ris(df: pd.DataFrame) -> str:
     for _, row in df.iterrows():
         source = str(row.get("source", ""))
         ris_type = {"BioRxiv": "UNPB", "MedRxiv": "UNPB", "arXiv": "UNPB", "Preprints": "UNPB",
-                    "ClinicalTrials": "GEN", "Grants": "GRANT", "Structures": "DATA", "GEO": "DATA"}.get(source, "JOUR")
+                    "ClinicalTrials": "GEN", "Grants": "GRANT", "Structures": "DATA", "GEO": "DATA",
+                    "Proteins": "DATA", "Patents": "PAT"}.get(source, "JOUR")
         lines = [f"TY  - {ris_type}"]
         lines.append(f"TI  - {row.get('title', '')}")
         for author in re.split(r"\s*;\s*", str(row.get("authors") or "")):

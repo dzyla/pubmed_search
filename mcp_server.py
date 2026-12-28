@@ -13,7 +13,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
 SOURCES = ("PubMed", "BioRxiv", "MedRxiv", "arXiv", "ClinicalTrials", "Preprints", "Grants", "OpenAlex",
-           "Structures", "GEO")
+           "Structures", "GEO", "Proteins", "Patents")
 
 INSTRUCTIONS = (
     "Manuscript Search: semantic search over ~50 million scientific abstracts, "
@@ -21,8 +21,9 @@ INSTRUCTIONS = (
     "medRxiv, arXiv, other preprint servers (Research Square, Preprints.org, ChemRxiv, "
     "PsyArXiv, ...), biology and medicine journals outside PubMed (via OpenAlex), "
     "ClinicalTrials.gov, EU trials (CTIS), funders (NIH, NSF, European Commission, UKRI, SNSF), PDB/EMDB "
-    "structures (one result per study, listing its entries) and NCBI GEO datasets. Grants, "
-    "Structures and GEO are searched only when sources includes them. Describe what you are looking for in natural "
+    "structures (one result per study, listing its entries), NCBI GEO datasets, proteins (UniProt; "
+    "therapeutic antibodies from ChEMBL) and biomedical patents. Grants, Structures, GEO, Proteins "
+    "and Patents are searched only when sources includes them. Describe what you are looking for in natural "
     "language (a sentence, a research question, or a pasted abstract); bare keyword "
     "lists work worse. Each result has title, authors, date, journal, abstract, a "
     "relevance score, links (DOI, PubMed, PDF) and labels such as Retracted, Review, "
@@ -82,12 +83,13 @@ def build_mcp(search: SearchFn, stats: StatsFn, similar: SearchFn = None, max_to
             start_date: Only papers published on/after this date (YYYY-MM-DD).
             end_date: Only papers published on/before this date (YYYY-MM-DD).
             sources: Subset of ["PubMed", "BioRxiv", "MedRxiv", "arXiv", "ClinicalTrials", "Preprints",
-                "OpenAlex", "Grants", "Structures", "GEO"]; all except Grants, Structures and GEO if
+                "OpenAlex", "Grants", "Structures", "GEO", "Proteins", "Patents"]; all except the last five if
                 omitted. OpenAlex = biology and medicine journals outside PubMed, including meeting
                 abstracts. Structures = PDB entries and EMDB maps; For Structures, species, antibody
                 host, method and resolution are read from the query ("mouse antibody bound to X at 3 Å").
                 GEO = gene expression and other
-                functional genomics datasets.
+                functional genomics datasets. Proteins = what a protein does (UniProt), and therapeutic
+                antibodies. Patents = biomedical inventions, one result per patent family.
             include_abstracts: Set false for a compact list (titles, links, labels only).
             structure_method: Structures only: "X-ray", "Cryo-EM" or "NMR".
             max_resolution: Structures only: best resolution at most this many Å.

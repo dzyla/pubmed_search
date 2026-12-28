@@ -86,3 +86,19 @@ geo_config:
   metadata_path: "./data/geo_chunked_memmap_metadata.json"
   data_folder: "./data/geo_df/"
   chunk_size_bytes: 1073741824
+
+proteins_config:
+  embeddings_directory: "./data/proteins_embed/"
+  npy_files_pattern: "*.npy"
+  chunk_dir: "./data/chunked/chunked_proteins_embeddings/"
+  metadata_path: "./data/proteins_chunked_memmap_metadata.json"
+  data_folder: "./data/proteins_df/"
+  chunk_size_bytes: 1073741824
+
+patents_config:
+  embeddings_directory: "./data/patents_embed/"
+  npy_files_pattern: "*.npy"
+  chunk_dir: "./data/chunked/chunked_patents_embeddings/"
+  metadata_path: "./data/patents_chunked_memmap_metadata.json"
+  data_folder: "./data/patents_df/"
+  chunk_size_bytes: 1073741824

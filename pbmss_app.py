@@ -153,10 +153,13 @@ def _store_results(results, meta, t0):
     _clear_selection()
 
 # Outside the form, so that the choice changes the form at once
+scopes = ui_components.available_scopes(corpus_stats())
 st.session_state.setdefault("scope", ui_components.SCOPE_OF_LINK.get(st.query_params.get("in"), "Papers"))
-scope = st.segmented_control("Search in", list(ui_components.SCOPES), key="scope",
+if st.session_state["scope"] not in (*scopes, None):          # a link or a saved search to one not loaded here
+    st.session_state["scope"] = next(iter(scopes))
+scope = st.segmented_control("Search in", list(scopes), key="scope",
                              format_func=lambda s: f"{ui_components.SCOPE_ICONS[s]} {s}",
-                             on_change=lambda: st.session_state.pop("sources_sel", None)) or "Papers"
+                             on_change=lambda: st.session_state.pop("sources_sel", None)) or next(iter(scopes))
 if ui_components.SCOPE_NOTES[scope]:
     st.caption(ui_components.SCOPE_NOTES[scope])
 
@@ -170,7 +173,7 @@ with st.form("search_form", border=False):
         help="Full sentences, research questions or a pasted abstract work best. "
              "Only about the first 2,000 characters are read.",
     )
-    scope_sources = ui_components.SCOPES[scope]
+    scope_sources = scopes[scope]
     if len(scope_sources) > 1:
         st.session_state.setdefault("sources_sel", scope_sources)
         sources = st.pills(
@@ -246,7 +249,7 @@ if use_ai:
     ai = {"provider": provider_id, "key": api_key, "model": model or provider.default_model}
 ai_api_key = ai["key"] or None
 
-if "PubMed" in ui_components.SCOPES[scope]:
+if "PubMed" in scopes[scope]:
     with st.expander("Find papers like your library", icon=":material/library_books:"):
         st.caption("Upload an export from Zotero, EndNote, Mendeley or PubMed (BibTeX, RIS, .nbib, CSV), or paste "
                    "DOIs and PubMed ids. Your papers are grouped by theme, and each theme is searched for papers "
@@ -437,7 +440,7 @@ if not final_results.empty:
             results = results.sort_values("cited_by_count", ascending=False, kind="stable")
             sort_option = None
     else:
-        has_papers = "source" in results and not set(results["source"]) <= {"Structures", "GEO", "Grants"}
+        has_papers = "source" in results and not set(results["source"]) <= {"Structures", "GEO", "Grants", "Proteins", "Patents"}
         sort_option = head_r.segmented_control(
             "Sort by", ["Relevance", "Newest"] + (["Most cited"] if has_papers else []), default="Relevance",
             key="sort_option", label_visibility="collapsed",
@@ -526,7 +529,7 @@ if not final_results.empty:
                     if a2.button("Similar", key=f"sim::{ref}", icon=":material/hub:", type="tertiary"):
                         st.session_state["similar_request"] = [ref]
                         st.rerun()
-                    if row.get("source") not in ("ClinicalTrials", "Grants", "Structures", "GEO"):
+                    if row.get("source") not in ("ClinicalTrials", "Grants", "Structures", "GEO", "Proteins", "Patents"):
                         if a5.button("Cited by", key=f"citby::{ref}", type="tertiary", icon=":material/south_west:",
                                      help="Papers that cite this one (OpenAlex)"):
                             st.session_state["citation_request"] = (ref, "cited_by")

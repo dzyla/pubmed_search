@@ -15,7 +15,9 @@ import os
 import re
 import sqlite3
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -63,6 +65,69 @@ def request(method: str, url: str, user_agent: str, attempts: int = 8, **kwargs)
         print(f"  {why}; retry in {wait}s", flush=True)
         time.sleep(wait)
     raise RuntimeError(f"{url} kept failing; try again later.")
+
+
+def download(url: str, path: str, user_agent: str, connections: int = 4, piece: int = 32 << 20) -> str:
+    """A large file in pieces over a few connections; continues where a stopped run ended."""
+    for attempt in range(6):
+        try:
+            head = requests.head(url, timeout=60, headers={"User-Agent": user_agent}, allow_redirects=True)
+            head.raise_for_status()
+            break
+        except requests.RequestException:
+            if attempt == 5:
+                raise
+            time.sleep(30 * (attempt + 1))
+    stamp = {"modified": head.headers.get("Last-Modified"), "size": int(head.headers["Content-Length"])}
+
+    def note(suffix):
+        try:
+            with open(path + suffix) as f:
+                return json.load(f)
+        except (OSError, json.JSONDecodeError):
+            return {}
+
+    def save(suffix, value):
+        with open(path + suffix + ".tmp", "w") as f:
+            json.dump(value, f)
+        os.replace(path + suffix + ".tmp", path + suffix)
+
+    if note(".json") == stamp and os.path.exists(path) and os.path.getsize(path) == stamp["size"]:
+        return path
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    part, progress = path + ".part", note(".progress")
+    if progress.get("stamp") != stamp or not os.path.exists(part):
+        progress = {"stamp": stamp, "done": []}
+        with open(part, "wb") as f:
+            f.truncate(stamp["size"])
+    lock = threading.Lock()
+    todo = [k for k in range(0, stamp["size"], piece) if k not in set(progress["done"])]
+    print(f"Downloading {os.path.basename(path)}: {len(todo) * piece / 1e6:,.0f} of {stamp['size'] / 1e6:,.0f} MB", flush=True)
+
+    def one(start):
+        end = min(start + piece, stamp["size"]) - 1
+        for attempt in range(8):
+            try:
+                r = requests.get(url, timeout=120, headers={"User-Agent": user_agent, "Range": f"bytes={start}-{end}"})
+                if r.status_code == 206 and len(r.content) == end - start + 1:
+                    with lock:
+                        with open(part, "r+b") as f:
+                            f.seek(start)
+                            f.write(r.content)
+                        progress["done"].append(start)
+                        save(".progress", progress)
+                    return
+            except requests.RequestException:
+                pass
+            time.sleep(10 * (attempt + 1))
+        raise RuntimeError(f"{url} kept failing; run again to continue.")
+
+    with ThreadPoolExecutor(connections) as pool:
+        list(pool.map(one, todo))
+    os.replace(part, path)
+    save(".json", stamp)
+    os.remove(path + ".progress")
+    return path
 
 
 class Cache:
@@ -115,6 +180,8 @@ def embed(df: pd.DataFrame) -> np.ndarray:
         import torch
         from sentence_transformers import SentenceTransformer
         device = "cuda" if torch.cuda.is_available() else "cpu"
+        if device == "cuda":
+            torch.cuda.set_per_process_memory_fraction(0.4)      # see fast_embed.py
         kwargs = {"dtype": torch.float16} if device == "cuda" else {}
         _MODEL = SentenceTransformer(MODEL_ID, device=device, model_kwargs=kwargs)
         _MODEL.max_seq_length = 512

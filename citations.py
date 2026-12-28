@@ -98,6 +98,10 @@ def _venue(row) -> str:
         return f"{journal}; {entries}" if journal else entries
     if source == "GEO":
         return f"NCBI GEO, {row.get('registry_id') or row.get('geo_id') or ''}".rstrip(", ")
+    if source == "Proteins":
+        return f"{journal}, {row.get('registry_id') or row.get('protein_id') or ''}".strip(", ")
+    if source == "Patents":
+        return f"Patent {row.get('registry_id') or row.get('patent_id') or ''}".strip()
     return journal
 
 

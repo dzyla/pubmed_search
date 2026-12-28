@@ -181,7 +181,7 @@ def _configs_for(sources: Optional[List[str]]) -> list:
 # Response models
 # ---------------------------------------------------------------------------
 SourceName = Literal["PubMed", "BioRxiv", "MedRxiv", "arXiv", "ClinicalTrials", "Preprints", "Grants", "OpenAlex",
-                     "Structures", "GEO"]
+                     "Structures", "GEO", "Proteins", "Patents"]
 StructureMethod = Literal["X-ray", "Cryo-EM", "NMR"]
 
 
@@ -200,7 +200,7 @@ class SearchRequest(BaseModel):
     precise: bool = Field(default=False, description=(
         "Website only: re-rank the first 10 results with a biomedical cross-encoder (slower)."))
     sources: Optional[List[SourceName]] = Field(default=None, description=(
-        "Restrict to these databases; all except Grants, Structures and GEO if omitted."))
+        "Restrict to these databases; all except Grants, Structures, GEO, Proteins and Patents if omitted."))
     structure_method: Optional[StructureMethod] = Field(default=None, description=(
         "Structures only: experimental method. Other databases are not filtered."))
     max_resolution: Optional[float] = Field(default=None, gt=0, le=100, description=(
@@ -240,7 +240,8 @@ class Paper(BaseModel):
     score: float = Field(description="Relevance score between 0.0 (no match) and 1.0 (perfect match).")
     source: str = Field(description=(
         "Database: PubMed | BioRxiv | MedRxiv | arXiv | ClinicalTrials | Preprints | Grants | OpenAlex "
-        "(biology and medicine journals outside PubMed, incl. meeting abstracts) | Structures (PDB and EMDB) | GEO."))
+        "(biology and medicine journals outside PubMed, incl. meeting abstracts) | Structures (PDB and EMDB) | GEO | "
+        "Proteins (UniProt, therapeutic antibodies) | Patents (biomedical, one per invention)."))
     url: Optional[str] = Field(default=None, description="Best link to the paper (DOI, arXiv or PubMed).")
     links: List[Link] = Field(default_factory=list, description="All links: DOI, PubMed, PDF, published version, preprint.")
     pmid: Optional[str] = Field(default=None, description="PubMed ID, when available.")
@@ -254,7 +255,7 @@ class Paper(BaseModel):
         "document, normalized to lower case without hyphens."))
     pmcid: Optional[str] = Field(default=None, description="PubMed Central id when free full text is available.")
     registry_id: Optional[str] = Field(default=None, description=(
-        "Registry number of a trial, grant number, PDB or EMDB id (the first of a study), or GEO accession."))
+        "Registry number of a trial, grant number, PDB or EMDB id (the first of a study), GEO accession, UniProt or ChEMBL id, or patent number."))
     structure_ids: List[str] = Field(default_factory=list, description=(
         "For Structures: all PDB and EMDB ids of the study."))
     resolution: Optional[float] = Field(default=None, description="For Structures: best resolution (Å).")
@@ -333,7 +334,7 @@ def _to_paper(row) -> Paper:
         preprint_doi=_optional_str(row.get("preprint_doi")),
         matched_terms=list(row.get("matched_terms")) if isinstance(row.get("matched_terms"), (list, tuple, np.ndarray)) else [],
         pmcid=_optional_str(row.get("pmcid")),
-        registry_id=next((v for v in (_optional_str(row.get(c)) for c in ("nct_id", "grant_id", "structure_id", "geo_id")) if v), None),
+        registry_id=next((v for v in (_optional_str(row.get(c)) for c in ("nct_id", "grant_id", "structure_id", "geo_id", "protein_id", "patent_id")) if v), None),
         structure_ids=paper_links.structure_ids(row),
         resolution=float(row["resolution"]) if pd.notna(row.get("resolution")) else None,
         ref=_ref(row),

@@ -298,3 +298,17 @@ def test_antibody_species_and_preferences(tmp_path):
     s._rows_by_stem = lambda gids: {"s": (np.arange(len(gids)), np.asarray(gids))}
     assert s.structures_preferred([2, 1, 0], (("antibody", "mouse"), ("resolution", 3.0))).tolist() == [0, 0, 2]
     assert s.structures_preferred([0, 1, 2], (("organism", "human"), ("method", "Cryo-EM"))).tolist() == [0, 2, 0]
+
+
+def test_every_module_lists_the_same_sources_in_the_same_order():
+    """The lists are zipped with the configs: a missing name would silently switch a source off."""
+    import typing
+
+    import config_loader
+    import mcp_server
+    import search_api
+    import search_logic
+    names = config_loader.SOURCE_NAMES
+    assert len(names) == len(config_loader.SOURCE_KEYS)
+    assert tuple(names) == tuple(mcp_server.SOURCES) == tuple(search_logic._SOURCE_NAMES)
+    assert set(names) == set(typing.get_args(search_api.SourceName))
