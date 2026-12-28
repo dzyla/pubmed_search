@@ -58,16 +58,16 @@ def run_server():
     loop.run_until_complete(server.serve())
     print("FastAPI status server has stopped.")
 
-# Start the server in a separate thread.
-server_thread = threading.Thread(target=run_server, daemon=True)
-server_thread.start()
+server_thread = None      # started by main(), so importing this module (pubmed_rebuild.py) opens no port
 
 #########################################
 # Configuration
 #########################################
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import mss_env  # noqa: E402  (machine-specific paths; see mss_env.py)
-from pubmed_release import split_by_release  # noqa: E402
+import textclean  # noqa: E402
+from pubmed_release import split_by_release, uses_clean_text  # noqa: E402
+CLEAN_TEXT = uses_clean_text(mss_env.pubmed_release())      # how titles and abstracts are read; see there
 CONFIG_FILE = mss_env.pipeline_config()
 
 print(f"Loading configuration from {CONFIG_FILE}...")
@@ -88,7 +88,7 @@ PUBMED_CONFIG = CONFIG.get("pubmed_config", {})
 
 # Directories from YAML
 DEST_XML_FOLDER = PUBMED_CONFIG.get("xml_directory", "pubmed25_update_xmls")
-DEST_DF_FOLDER  = PUBMED_CONFIG.get("data_folder", "pubmed25_update_df")
+DEST_DF_FOLDER  = mss_env.data_path(mss_env.pubmed_dir("parquet_files"), "")
 
 print(f"  - XML Download Directory: {DEST_XML_FOLDER}")
 print(f"  - Parquet Output Directory: {DEST_DF_FOLDER}")
@@ -204,6 +204,8 @@ def format_text(text):
     """Clean and format text by removing HTML entities, tags, and non-printable characters."""
     if not text:
         return ""
+    if CLEAN_TEXT:
+        return textclean.clean(text).replace("\n", " ")
     text = str(text)
     text = unescape(text)
     text = re.sub(r'<[^>]+>', '', text)
@@ -329,7 +331,9 @@ def efficient_process_xml_file(filename):
 
                     # Title
                     title_elem = elem.find('.//ArticleTitle')
-                    if title_elem is not None:
+                    if title_elem is not None and CLEAN_TEXT:
+                        article_data['title'] = textclean.element_text(title_elem)
+                    elif title_elem is not None:
                         title_parts = [t.strip() for t in title_elem.itertext() if t and t.strip()]
                         article_data['title'] = format_text(' '.join(title_parts))
 
@@ -362,7 +366,9 @@ def efficient_process_xml_file(filename):
                         # Capture full text including children (like <i> tags)
                         full_text = "".join(abs_node.itertext())
                         label = abs_node.get('Label', '').strip()
-                        clean_text = format_text(full_text)
+                        clean_text = textclean.element_text(abs_node) if CLEAN_TEXT else format_text(full_text)
+                        if CLEAN_TEXT and label.upper() in ("UNLABELLED", "UNASSIGNED", "ABSTRACT", "SUMMARY"):
+                            label = ""
                         if label:
                             abstract_parts.append(f"{label}: {clean_text}")
                         else:
@@ -483,7 +489,9 @@ def parallel_process_xml_files():
 # Main Entry Point
 ###############################
 def main():
-    global update_in_progress
+    global update_in_progress, server_thread
+    server_thread = threading.Thread(target=run_server, daemon=True)
+    server_thread.start()
     try:
         ensure_directories()
         download_all_xmls()

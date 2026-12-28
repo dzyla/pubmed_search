@@ -12,6 +12,16 @@ import re
 _NAME = re.compile(r"pubmed(\d{2})n\d+")
 
 
+# Up to 2026 the parser deleted non-ASCII characters ("Monzón" -> "Monzn", "TNF-α" -> "TNF-"),
+# exponents ("10⁻³" -> "10-3") and everything between "<" and the next ">" ("p <0.05 … >65").
+# From this release on text goes through textclean.py; not earlier, so one index never mixes both.
+CLEAN_TEXT_FROM = 27
+
+
+def uses_clean_text(release: str) -> bool:
+    return int(release) >= CLEAN_TEXT_FROM
+
+
 def release_of(name: str) -> str:
     """'pubmed26n0001.xml.gz' -> '26'; '' for any other name."""
     m = _NAME.match(name)

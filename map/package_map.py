@@ -40,7 +40,7 @@ SOURCE_NAMES = {"pubmed": "PubMed", "arxiv": "arXiv", "biorxiv": "BioRxiv", "med
 COLORS = {"PubMed": "#4d9be8", "arXiv": "#f28f2b", "BioRxiv": "#e05759", "MedRxiv": "#5ec962",
           "ClinicalTrials": "#c77ddb"}
 # Embedding folders under the data root, per source (file stems are the .npy names)
-EMBED_DIRS = {"PubMed": "pubmed26_update_embed", "arXiv": "arxiv_embed", "BioRxiv": "biorxiv_embed_binary",
+EMBED_DIRS = {"PubMed": mss_env.pubmed_dir("update_embed"), "arXiv": "arxiv_embed", "BioRxiv": "biorxiv_embed_binary",
               "MedRxiv": "medarxiv_embed_binary", "ClinicalTrials": "clinicaltrials_embed"}
 KEEP_VERSIONS = 2
 

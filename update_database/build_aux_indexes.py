@@ -47,7 +47,7 @@ KEEP_VERSIONS = 2
 
 # Source name (as used by the server) -> (embeddings dir, data dir, combined parquet or None, text columns)
 SOURCES = {
-    "PubMed": ("pubmed26_update_embed", "pubmed26_parquet_files", None, ["title", "abstract"]),
+    "PubMed": (mss_env.pubmed_dir("update_embed"), mss_env.pubmed_dir("parquet_files"), None, ["title", "abstract"]),
     "BioRxiv": ("biorxiv_embed_binary", "biorxiv_embed_binary", "biorxiv_metadata.parquet", ["title", "abstract"]),
     "MedRxiv": ("medarxiv_embed_binary", "medarxiv_embed_binary", "medarxiv_metadata.parquet", ["title", "abstract"]),
     "arXiv": ("arxiv_embed", "arxiv_df", None, ["title", "abstract"]),

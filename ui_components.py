@@ -16,6 +16,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import paper_links
+import textclean
 
 LOGGER = logging.getLogger(__name__)
 
@@ -257,26 +258,13 @@ def render_fingerprint(bits_hex: str, similar: bool = False):
 # ---------------------------------------------------------------------------
 
 def _authors_short(authors: str, keep: int = 6) -> str:
-    text = str(authors or "")
+    text = textclean.clean(authors)
     # "Oh, S.; Lee, C.-H.": the commas are inside the names
     names = [a.strip() for a in re.split(r"\s*;\s*" if ";" in text else r"\s*,\s*(?=[A-Z])", text) if a.strip()]
     if not names or names == ["N/A"]:
         return ""
     text = ", ".join(names[:keep]) + (", et al" if len(names) > keep else "")
     return text.rstrip(".") + "."
-
-
-# Structured-abstract headings that bioRxiv/medRxiv deliver glued to the text
-# ("BackgroundHydroxychloroquine is…").
-_SECTION_GLUE = re.compile(
-    r"\b(Background|Objectives?|Aims?|Purpose|Importance|Introduction|Methods?|Design|Setting|"
-    r"Participants|Interventions|Main outcome measures|Data sources|Study selection|Results|"
-    r"Findings|Conclusions?|Interpretation|Significance|Funding)(?=[A-Z][a-z])"
-)
-
-
-def tidy_abstract(text: str) -> str:
-    return _SECTION_GLUE.sub(r"\1: ", str(text or ""))
 
 
 def _links(row) -> list:
@@ -289,7 +277,7 @@ def _links(row) -> list:
 def render_entry(row, rank: int, citations, top_score: float, term_display: dict = None):
     links = _links(row)
     url = _safe_url(links[0][1]) if links else ""
-    title = _e(row.get("title")) or "Untitled"
+    title = _e(textclean.readable(row.get("title"))) or "Untitled"
     title_html = f'<a class="mss-title" href="{url}" target="_blank" rel="noopener">{title}</a>' if url \
         else f'<span class="mss-title">{title}</span>'
     retracted = bool(row.get("retracted"))
@@ -349,7 +337,7 @@ def render_entry(row, rank: int, citations, top_score: float, term_display: dict
         facts.append(f'<span class="mss-meter" title="Relevance relative to the best match '
                      f'(similarity {score:.3f})" aria-hidden="true"><span style="width:{pct}%"></span></span>')
 
-    abstract = tidy_abstract(row.get("abstract"))
+    abstract = textclean.readable(row.get("abstract"))
     snippet = abstract if len(abstract) <= 320 else abstract[:300].rsplit(" ", 1)[0] + " …"
     link_html = "".join(
         f'<a href="{_safe_url(u)}" target="_blank" rel="noopener">{_e(label)}</a>'

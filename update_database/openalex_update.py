@@ -175,7 +175,7 @@ def known_keys(base: str, cache: str) -> tuple:
             and os.path.getmtime(cache) > newest_own):
         z = np.load(cache)
         return z["doi"], z["title"]
-    files = (glob.glob(os.path.join(base, "pubmed26_parquet_files", "*.parquet"))
+    files = (glob.glob(os.path.join(base, mss_env.pubmed_dir("parquet_files"), "*.parquet"))
              + glob.glob(os.path.join(base, "preprints_df", "*.parquet")) + own
              + [os.path.join(base, "biorxiv_embed_binary", "biorxiv_metadata.parquet"),
                 os.path.join(base, "medarxiv_embed_binary", "medarxiv_metadata.parquet")])

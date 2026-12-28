@@ -239,7 +239,7 @@ def pubmed_papers(pmids: list, base: str) -> dict:
             by_file[int(s)].append((p, int(r)))
     def read(item):
         s, wanted = item
-        path = os.path.join(base, "pubmed26_parquet_files", index.stems[s] + ".parquet")
+        path = os.path.join(base, mss_env.pubmed_dir("parquet_files"), index.stems[s] + ".parquet")
         if not os.path.exists(path):
             return {}
         got, _ = read_parquet_rows(path, [r for _, r in wanted], ["abstract", "authors", "journal"])

@@ -1,5 +1,6 @@
 import pandas as pd
 
+import textclean  # noqa: E402
 import ui_components
 
 
@@ -35,6 +36,6 @@ def test_csv_has_links():
 def test_author_line_and_abstract_tidying():
     assert ui_components._authors_short("Chacko, J.; Brar, G.; Premkumar, R.") == "Chacko, J., Brar, G., Premkumar, R."
     assert ui_components._authors_short("; ".join(f"A{i} B" for i in range(8))).endswith("et al.")
-    assert ui_components.tidy_abstract("BackgroundHydroxychloroquine is used. ResultsWe found") == \
+    assert textclean.readable("BackgroundHydroxychloroquine is used. ResultsWe found") == \
         "Background: Hydroxychloroquine is used. Results: We found"
-    assert ui_components.tidy_abstract("Methods of DNA repair") == "Methods of DNA repair"
+    assert textclean.readable("Methods of DNA repair") == "Methods of DNA repair"

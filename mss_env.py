@@ -9,6 +9,9 @@ not load shell start-up files) pick the settings up without wrappers.
 
     MSS_DATA_ROOT        root of the data tree (embeddings, parquet, aux_index)
                          default: <repo>/data
+    MSS_PUBMED_RELEASE   two-digit year of the PubMed baseline in use (folders pubmed<NN>_*);
+                         change it only when switching to a rebuilt release (pubmed_rebuild.py)
+                         default: 26
     MSS_DOWNLOAD_CACHE   raw downloads of some sources (kept so weekly runs fetch only changes)
                          default: ~/.cache/mss
     MSS_MAP_WORK         working folder for the map build (map/)
@@ -62,6 +65,15 @@ def data_root() -> str:
 def data_path(*parts: str) -> str:
     """A path inside the data root. A trailing "" keeps the trailing slash."""
     return os.path.join(data_root(), *parts)
+
+
+def pubmed_release() -> str:
+    return setting("MSS_PUBMED_RELEASE", "26")
+
+
+def pubmed_dir(kind: str) -> str:
+    """Folder name of the PubMed release in use, e.g. 'parquet_files' -> 'pubmed26_parquet_files'."""
+    return f"pubmed{pubmed_release()}_{kind}"
 
 
 def map_work() -> str:

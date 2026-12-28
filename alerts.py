@@ -318,7 +318,10 @@ def run(searchers: dict, today_days: int = None) -> dict:
                     continue
                 gids = gids[~searcher.is_superseded(gids)]
                 days = searcher.dates_for(gids)
-                gids = gids[(days >= today_days - RECENT_DAYS) & (days <= today_days + 365)]
+                # A new yearly PubMed release renames every file, so all papers look new: go back
+                # only as far as a new alert does (items already delivered are not repeated).
+                switched = name == "PubMed" and old and not set(old) & set(snapshot[name])
+                gids = gids[(days >= today_days - (SEED_DAYS if switched else RECENT_DAYS)) & (days <= today_days + 365)]
                 checked[name] = int(len(gids))
                 which = [j for j, s in enumerate(alert_sources) if name in s]
                 if not len(gids) or not which:

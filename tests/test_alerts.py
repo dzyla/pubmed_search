@@ -1,4 +1,5 @@
 """Saved-search alerts (alerts.py) and their API."""
+import json
 import os
 import sys
 import xml.etree.ElementTree as ET
@@ -69,6 +70,21 @@ def test_new_recent_matches_reach_the_feed(setup):
     channel = ET.fromstring(feed).find("channel")
     assert channel.find("title").text == "my topic · Manuscript Search"
     assert [i.find("title").text for i in channel.findall("item")] == ["Close new paper"]
+
+
+def test_new_yearly_release_does_not_flood_the_feed(setup):
+    """All PubMed files renamed: only papers of the last SEED_DAYS days are matched again."""
+    config, searcher, _ = setup
+    alerts.create("t", ["PubMed"], _floats(1, seed=42)[0], 0.0, "focused")
+    today = date.today()
+    _add_file(config, "new_1", _floats(2, seed=5),
+              [today.isoformat(), (today - timedelta(days=60)).isoformat()], ["Recent", "Two months old"])
+    assert searcher.check_for_updates()
+    for known, expected in (({"last_year_1": 10}, 1), (None, 2)):
+        rows = known or {k: v for k, v in alerts._stem_rows(searcher).items() if k != "new_1"}
+        with alerts._db() as conn:
+            conn.execute("INSERT OR REPLACE INTO state VALUES ('snapshot', ?)", (json.dumps({"PubMed": rows}),))
+        assert alerts.run({"PubMed": searcher}) == {"PubMed": expected}
 
 
 def test_bar_is_close_to_the_true_rank(setup, monkeypatch):

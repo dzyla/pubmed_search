@@ -43,7 +43,7 @@ SOURCES = {
     "Preprints": ("preprints_embed", "preprints_df", None),
     "arXiv": ("arxiv_embed", "arxiv_df", None),
     "OpenAlex": ("openalex_embed", "openalex_df", None),
-    "PubMed": ("pubmed26_update_embed", "pubmed26_parquet_files", None),
+    "PubMed": (mss_env.pubmed_dir("update_embed"), mss_env.pubmed_dir("parquet_files"), None),
 }
 SAME_ROW_AGREEMENT = 0.9    # share of equal sign bits: same document ≳ 0.97, a different one ≲ 0.8
 

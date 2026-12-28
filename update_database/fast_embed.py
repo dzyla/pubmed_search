@@ -22,10 +22,14 @@ MAX_LEN = 512
 
 
 class FastEmbedder:
-    def __init__(self, device="cuda", batch_size=256, compile=True):
+    def __init__(self, device="cuda", batch_size=256, compile=True, memory_fraction=0.4):
         from transformers import AutoModel, AutoTokenizer
         self.device = device
         self.batch_size = batch_size
+        if device.startswith("cuda"):
+            # Batches differ in length and PyTorch keeps the freed blocks of every size, so its reserve
+            # grows past the card and spills into system RAM. At the cap it reuses or frees them instead.
+            torch.cuda.set_per_process_memory_fraction(memory_fraction, torch.device(device).index or 0)
         self.tok = AutoTokenizer.from_pretrained(MODEL_ID)
         dtype = torch.float16 if device.startswith("cuda") else torch.float32
         model = AutoModel.from_pretrained(MODEL_ID, dtype=dtype, attn_implementation="sdpa").to(device).eval()
