@@ -192,3 +192,22 @@ def test_page_offers_only_what_the_backend_holds():
     assert ui._kinds(stats) == "papers, preprints and proteins"
     assert ui._kinds({"sources": {"Proteins": {}}}) == "proteins"
     assert ui.available_scopes({}) == ui.SCOPES
+
+
+def test_publications_are_grouped_into_inventions():
+    pubs = pd.DataFrame([publication(1, "US-1-A1", family=5), publication(2, "EP-2-A1", family=7),
+                         publication(3, "US-1-B2", family=5), publication(4, "WO-4-A1", title="抗体", family=8)])
+    got = pat.inventions(pubs)
+    assert [([p["id"] for p in f], m["patent_number"]) for f, m in got] == [([1, 3], "US-1-B2"), ([2], "EP-2-A1")]
+
+
+def test_owner_names():
+    assert pat.owner(["THE REGENTS OF THE UNIVERSITY OF CALIFORNIA (US)", "UNIV CALIFORNIA (US)"]) == [
+        "The Regents of the University of California"]
+    assert pat.owner(["Synaffix B.V.", "SYNAFFIX BV (NL)", "GENENTECH INC"]) == ["Synaffix B.V.", "Genentech Inc"]
+    assert pat.owner(["RELÓGIO, Angela", "ANGELA RELÓGIO"]) == ["Relógio, Angela"]
+
+
+def test_common_abbreviations_are_spelled_as_usual():
+    assert pat.spelled("Crispr editing and MRNA delivery to b-cells with aav") == "CRISPR editing and mRNA delivery to B-cells with AAV"
+    assert pat.spelled("Dnase treatment") == "Dnase treatment"

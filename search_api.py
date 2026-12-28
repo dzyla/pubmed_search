@@ -55,6 +55,7 @@ import numpy as np
 import access
 import embedder
 import paper_links
+import record_filter
 import structure_query
 import reranker
 from config_loader import DEFAULT_SOURCES, read_source_configs
@@ -205,6 +206,12 @@ class SearchRequest(BaseModel):
         "Structures only: experimental method. Other databases are not filtered."))
     max_resolution: Optional[float] = Field(default=None, gt=0, le=100, description=(
         "Structures only: best resolution of the study at most this many Å."))
+    structure_organism: Optional[str] = Field(default=None, description=(
+        "Structures only: a protein of the study is from this organism, e.g. 'human', 'mouse', 'E. coli'."))
+    antibody_host: Optional[str] = Field(default=None, description=(
+        "Structures only: the study has an antibody from this species, e.g. 'mouse', 'human', 'llama'."))
+    only: List[str] = Field(default_factory=list, max_length=4, description=(
+        "Only records of these types: " + ", ".join(record_filter.CHOICES) + ", or 'samples:20' (GEO: at least 20 samples)."))
 
     model_config = {"json_schema_extra": {"example": {
         "query": "CRISPR base editing off-target effects",
@@ -540,7 +547,9 @@ async def run_citations(ref: Optional[str] = None, doi: Optional[str] = None, pm
 async def run_search(query: str, top_k: int = 10, start_date: Optional[str] = None,
                      end_date: Optional[str] = None, high_quality_only: bool = True,
                      sources: Optional[List[str]] = None, precise: bool = False,
-                     structure_method: Optional[str] = None, max_resolution: Optional[float] = None) -> dict:
+                     structure_method: Optional[str] = None, max_resolution: Optional[float] = None,
+                     structure_organism: Optional[str] = None, antibody_host: Optional[str] = None,
+                     only: Optional[List[str]] = None) -> dict:
     """Embeds the query and searches; raises SearchFailed with a client-safe message."""
     if CONFIGS is None:
         raise SearchFailed("Search index configuration is unavailable.")
@@ -550,7 +559,8 @@ async def run_search(query: str, top_k: int = 10, start_date: Optional[str] = No
         facts = facts._replace(method=None if structure_method else facts.method,
                                max_resolution=None if max_resolution else facts.max_resolution,
                                high_resolution=facts.high_resolution and not max_resolution)
-    structure_filter = (structure_method, max_resolution or facts.max_resolution, facts.preferences)
+    required = tuple((kind, v) for kind, v in (("organism", structure_organism), ("antibody", antibody_host)) if v)
+    structure_filter = (structure_method, max_resolution or facts.max_resolution, facts.preferences, required)
     to_embed = facts.text if sources == ["Structures"] and facts.text else query
 
     t_queue = time.perf_counter()
@@ -569,7 +579,7 @@ async def run_search(query: str, top_k: int = 10, start_date: Optional[str] = No
             combined_search_orchestrator, packed, _configs_for(sources),
             max(top_k, reranker.CANDIDATES) if precise else top_k,
             start_date, end_date, high_quality_only, query_float, query,
-            None, structure_filter if any(structure_filter) else None,
+            None, structure_filter if any(structure_filter) else None, tuple(sorted(set(only or []))),
         )
         stages["search"] = time.perf_counter() - t
         stages.update(results_df.attrs.get("timings", {}))
@@ -803,9 +813,13 @@ async def lifespan(app_: FastAPI):
 app = FastAPI(
     title="Manuscript Search API",
     description=(
-        "Semantic search across ~49 M biomedical and scientific abstracts "
-        "(PubMed, bioRxiv, medRxiv, arXiv). Authenticate with the X-API-Key header. "
-        "AI agents can connect over MCP at /mcp with the same key."
+        "Search about 50 million papers, preprints, clinical trials, protein structures, proteins, datasets "
+        "and grants by meaning. Describe what you are looking for in a sentence; the closest records come back "
+        "with links, dates and labels.\n\n"
+        "**Key**: send it in the `X-API-Key` header. Without one you have "
+        f"{access.LIMITS['anonymous']:,} searches per day; a [free key](/signup) gives {access.LIMITS['free']:,}.\n\n"
+        "**AI assistants**: connect over MCP at `https://manuscript-search.org/mcp` with the same key "
+        "(`Authorization: Bearer <key>`)."
     ),
     version="2.0.0",
     docs_url="/docs",
@@ -890,13 +904,15 @@ async def stats():
 @app.post("/v1/search", response_model=SearchResponse, tags=["search"], include_in_schema=False)
 async def search(req: SearchRequest, response: Response, caller: Caller = Depends(_caller)):
     """
-    Performs semantic search across PubMed, bioRxiv, medRxiv and arXiv.
+    Finds the records closest in meaning to `query`. A full sentence works better than keywords.
 
-    - **query**: natural-language search string (≤ 2,000 characters)
+    - **query**: what you are looking for (3–2,000 characters)
     - **top_k**: 1–10 results (default 10)
-    - **start_date / end_date**: optional date range filter (YYYY-MM-DD)
-    - **high_quality_only**: skip papers without meaningful abstracts
-    - **sources**: optional subset of databases
+    - **start_date / end_date**: YYYY-MM-DD; either can be left out
+    - **sources**: databases to search. Structures, Proteins, GEO, Patents and Grants are searched only when named
+    - **only**: record types, e.g. `["free"]`, `["granted"]`, `["methylation", "samples:20"]`
+    - **structure_method / max_resolution**: Structures only
+    - **high_quality_only**: skip records with a very short or no abstract (default true)
 
     Without an API key: 20 searches per day per IP; free keys from /signup: 1,000/day.
     Returns 429 when the daily limit is reached and 503 (Retry-After) when the server is busy.
@@ -907,6 +923,11 @@ async def search(req: SearchRequest, response: Response, caller: Caller = Depend
         raise HTTPException(status_code=422, detail=f"top_k must be between 1 and {max_top_k}.")
     if len(req.query) > max_chars:
         raise HTTPException(status_code=422, detail=f"query must be at most {max_chars} characters.")
+    for name in filter(None, (req.structure_organism, req.antibody_host)):
+        if name not in structure_query.PATTERN_OF:
+            raise HTTPException(status_code=422, detail=f"Unknown species {name[:40]!r}. Known: {', '.join(structure_query.PATTERN_OF)}.")
+    if not all(map(record_filter.known, req.only)):
+        raise HTTPException(status_code=422, detail=f"'only' accepts: {', '.join(record_filter.CHOICES)}, samples:N.")
     if req.start_date and req.end_date and req.start_date > req.end_date:
         raise HTTPException(status_code=422, detail="start_date must not be after end_date.")
     _charge(caller, response)
@@ -919,6 +940,7 @@ async def search(req: SearchRequest, response: Response, caller: Caller = Depend
             req.high_quality_only, req.sources,
             precise=req.precise and caller.tier == "internal",   # CPU-heavy: the website only
             structure_method=req.structure_method, max_resolution=req.max_resolution,
+            structure_organism=req.structure_organism, antibody_host=req.antibody_host, only=req.only,
         )
     except ServerBusy as exc:
         raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "10"}) from None

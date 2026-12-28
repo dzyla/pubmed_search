@@ -13,7 +13,7 @@ Volume, issue and pages are not in the index, so citations end at the journal (a
 import re
 
 import paper_links
-import ui_components
+import catalog
 
 STYLES = ["APA", "Vancouver", "MLA", "Chicago", "Harvard", "Nature", "BibTeX"]
 DEFAULT_STYLE = "APA"
@@ -134,7 +134,7 @@ def format_citation(row, style: str = DEFAULT_STYLE) -> str:
     pre = " [Preprint]" if _is_preprint(row) and style in ("APA", "Vancouver", "Harvard") else ""
 
     if style == "BibTeX":
-        return ui_components.generate_bibtex(__import__("pandas").DataFrame([row])).strip()
+        return catalog.generate_bibtex(__import__("pandas").DataFrame([row])).strip()
 
     if style == "APA":
         names = [f"{f}, {_initials(g)}".rstrip(", ") for f, g in authors]

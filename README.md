@@ -47,7 +47,7 @@ curl -X POST https://manuscript-search.org/search \
   -H "X-API-Key: <key>" -H "Content-Type: application/json" \
   -d '{"query": "CRISPR base editing off-target effects", "top_k": 10}'
 ```
-Interactive docs: `/docs`. Results carry `url`, `links`, `labels` (Published or Preprint,
+Guide: `/developers` (`web/guide.html`); interactive reference: `/docs`. Results carry `url`, `links`, `labels` (Published or Preprint,
 Retracted, Review, …), `date`, `pmid`, a `ref` for follow-up calls, and for merged
 preprints `preprint_doi`.
 
@@ -72,7 +72,7 @@ Local stdio bridge (for clients without remote MCP support):
   "command": "python", "args": ["/path/to/mcp_stdio.py"],
   "env": {"MSS_API_KEY": "<key>"}}}}
 ```
-Tools: `search_papers(query, top_k, start_date, end_date, sources, include_abstracts)`
+Tools: `search_papers(query, top_k, start_date, end_date, sources, include_abstracts, structure_method, max_resolution, only)`
 (sources: PubMed, BioRxiv, MedRxiv, arXiv, ClinicalTrials, Preprints, OpenAlex, Grants, Structures, GEO,
 Proteins, Patents),
 `find_similar(paper_refs, …)`, `find_papers_like(paper_ids, …)`,
@@ -86,7 +86,7 @@ Proteins, Patents),
 | `GEO` | NCBI GEO series | `geo_update.py` |
 | `Proteins` | UniProt/Swiss-Prot entries with a description, one row per protein (same name and function in several species or strains is one row, all accessions are searchable); therapeutic antibodies and antibody-drug conjugates from ChEMBL | `proteins_update.py` |
 | `Patents` | Biomedical patent families with a US, European or WIPO member, one row per invention, from SureChEMBL; abstracts from Europe PMC, which has them only up to about 2012. Newer patents are found by title, field, genes, diseases and mechanisms | `patents_update.py` |
-| `Grants` | NIH RePORTER; NSF, European Commission (CORDIS), UKRI, Swiss National Science Foundation | `nih_grants_update.py`, `funders_update.py` |
+| `Grants` | NIH RePORTER; European Commission (CORDIS), UKRI, Swiss National Science Foundation | `nih_grants_update.py`, `funders_update.py` |
 | `ClinicalTrials` | ClinicalTrials.gov; EU trials (CTIS) that are not registered there | `clinicaltrials_update.py`, `ctis_update.py` |
 
 Grants, Structures, GEO, Proteins and Patents are searched only when chosen. `eval/structures_vs_rcsb.py`
@@ -120,6 +120,8 @@ code. They are read from environment variables, or from `~/.config/mss/paths.env
 | `search_logic.py` | Chunked binary index, retrieval, rescoring, date screening, dedup, result cache |
 | `data_handler.py` | Parquet row fetching |
 | `embedder.py` | In-process BGE query encoder |
+| `web_app.py`, `web/` | The new page (plain JavaScript, thin client of the backend) at `/new`, and the API/MCP guide at `/developers`; run it with `MSS_INTERNAL_KEY=dev python web_app.py` (:8502) |
+| `catalog.py`, `record_filter.py` | Names, colours and examples shared by both UIs; record-type filters (`only`) |
 | `mcp_server.py`, `mcp_stdio.py` | MCP tools; stdio bridge |
 | `paper_links.py` | Links and labels per paper (shared by UI and API) |
 | `identifiers.py`, `aux_index.py` | Exact identifiers (gene symbols, variants, trial ids) and paper ids (DOI, PMID) -> indexed rows |

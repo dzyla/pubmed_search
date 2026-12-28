@@ -45,7 +45,7 @@ BIOMEDICAL = {
     "A61K35": "cell and tissue therapy", "A61K47": "drug delivery and conjugates", "A61K49": "diagnostic imaging agents",
     "A61K51": "radioactive medicines", "A61K9": "pharmaceutical formulations", "A61K31": "small-molecule medicines",
     "A61P": "therapeutic activity", "C12N15": "genetic engineering", "C12N5": "cell culture", "C12N7": "viruses",
-    "C12N9": "enzymes", "C12N1": "microorganisms", "C12N": "genetic engineering, cells and enzymes",
+    "C12N9": "enzymes", "C12N1": "microorganisms", "C12N": "cells and enzymes",
     "C12Q": "nucleic acid and enzyme assays", "G01N33/5": "biological and immunological assays",
     "G01N33/6": "protein analysis", "C40B": "combinatorial libraries", "G16B": "bioinformatics",
     "A01K67": "animal models", "C12P21": "protein production"}
@@ -170,6 +170,16 @@ def english(title: str) -> bool:
     return bool(title) and sum(c.isascii() for c in title) > 0.9 * len(title) and len(re.findall(r"[A-Za-z]{2,}", title)) > 0
 
 
+_SPELLING = {w.lower(): w for w in """CRISPR mRNA siRNA shRNA miRNA tRNA sgRNA gRNA cDNA DNA RNA PCR HIV RSV HPV HBV HCV CMV EBV AAV
+    SARS COVID HER2 PD-1 PD-L1 CTLA-4 VEGF EGFR TNF GLP-1 CAR-T T-cell B-cell NK-cell IgG IgE IgA IgM scFv""".split()}
+_SPELLED = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(sorted(map(re.escape, _SPELLING), key=len, reverse=True)) + r")(?=s?(?![a-z0-9]))", re.IGNORECASE)
+
+
+def spelled(title: str) -> str:
+    """Usual spelling of common abbreviations: 'Crispr' and 'MRNA' come from titles written in capitals."""
+    return _SPELLED.sub(lambda m: _SPELLING[m[1].lower()], title)
+
+
 def sentence_case(title: str) -> str:
     """'STABILIZED RSV F ANTIBODIES' -> 'Stabilized RSV F antibodies' (short words are often abbreviations)."""
     letters = [c for c in title if c.isalpha()]
@@ -186,15 +196,28 @@ def sentence_case(title: str) -> str:
 _FORM = re.compile(r"\b(?:inc|llc|ltd|corp|co|gmbh|ag|sa|bv|nv|plc|the|limited|corporation|company|of|and)\b|[^a-z0-9]")
 
 
+_SMALL = {"OF", "THE", "AND", "FOR", "DE", "LA", "DU", "DER", "DES", "ET"}
+_LEGAL = {"INC": "Inc", "INC.": "Inc.", "LTD": "Ltd", "LTD.": "Ltd.", "CO": "Co", "CO.": "Co."}
+
+
+def _name_case(word: str, first: bool) -> str:
+    if word in _LEGAL:
+        return _LEGAL[word]
+    if word in _SMALL:
+        return word.capitalize() if first else word.lower()
+    return word.title() if word.isupper() and len(word) > 3 else word
+
+
 def owner(names) -> list:
-    """Owners without country codes and without the second spelling of the same name."""
-    out, seen = [], set()
+    """Owners without country codes and without the second spelling of the same name
+    ("Synaffix B.V." and "SYNAFFIX BV"; "The Regents of the University of California" and "UNIV CALIFORNIA")."""
+    out, seen = [], []
     for n in names if names is not None else []:
         n = re.sub(r"\s*\([A-Z]{2}\)$", "", sf.clean(n)).strip(" ,;")
-        key = _FORM.sub("", n.lower())
-        if key and key not in seen:
-            seen.add(key)
-            out.append(" ".join(w if len(w) <= 3 else w.title() for w in n.split()) if n.isupper() else n)
+        words = {w[:4] for w in re.findall(r"[a-z0-9]+", _FORM.sub(" ", n.lower()).replace("university", "univ")) if len(w) > 1}
+        if words and not any(words <= s or s <= words for s in seen):
+            seen.append(words)
+            out.append(" ".join(_name_case(w, i == 0) for i, w in enumerate(n.split())))
     return out
 
 
@@ -203,6 +226,13 @@ def main_publication(family: list):
     titled = [p for p in family if english(p["title"])]
     return max(titled, key=lambda p: (bool(re.search(r"-B\d?$", p["patent_number"])), OFFICES[::-1].index(p["country"]),
                                       str(p["publication_date"]))) if titled else None
+
+
+def inventions(pubs: pd.DataFrame) -> list:
+    """[(publications of one family, the one shown)], without families lacking an English title."""
+    records = pubs.sort_values("family_id").to_dict("records")
+    families = [list(g) for _, g in itertools.groupby(records, key=lambda p: p["family_id"])]
+    return [(f, m) for f in families if (m := main_publication(f))]
 
 
 def row_of(family: list, abstracts: dict, topics) -> dict:
@@ -220,7 +250,7 @@ def row_of(family: list, abstracts: dict, topics) -> dict:
     facts = [f"Field: {', '.join(fields)}." if fields else ""]
     facts += [f"{ENTITY_TYPES[t]}: {', '.join(names)}." for t, names in sorted((topics or {}).items()) if names]
     numbers = [p["patent_number"] for p in family]
-    return {"family_id": str(main["family_id"]), "patent_id": main["patent_number"], "title": sentence_case(sf.clean(main["title"])),
+    return {"family_id": str(main["family_id"]), "patent_id": main["patent_number"], "title": spelled(sentence_case(sf.clean(main["title"]))),
             "abstract": " ".join(x for x in [text] + facts if x), "authors": "; ".join(owners[:4]), "journal": "Patent",
             "date": str(family[0]["publication_date"])[:10], "patent_numbers": "; ".join(numbers[:MAX_NUMBERS]),
             "patent_topics": ", ".join(fields), "doi": ""}
@@ -242,8 +272,7 @@ def main():
     files = {n: sf.download(SURECHEMBL + n + ".parquet", sf.cache_dir("surechembl", n + ".parquet"), mss_env.user_agent())
              for n in ("patents", "biomedical_entities", "biomedical_locations")}
     pubs = publications(files["patents"])
-    families = [g for _, g in itertools.groupby(pubs.sort_values("family_id").to_dict("records"), key=lambda p: p["family_id"])]
-    families = [(f, m) for f in map(list, families) if (m := main_publication(f))]
+    families = inventions(pubs)
     print(f"{len(pubs):,} publications, {len(families):,} inventions", flush=True)
     if len(families) < 500_000:
         raise RuntimeError("Far fewer inventions than expected; the source has probably changed its format.")

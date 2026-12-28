@@ -12,6 +12,7 @@ from pathlib import Path
 import concurrent.futures
 from collections import OrderedDict
 import int8_codes
+import record_filter
 import structure_query
 from aux_index import AuxIndex, PmcIndex
 from data_handler import fetch_specific_rows, build_sorted_intervals_from_metadata, clear_parquet_cache
@@ -1467,6 +1468,8 @@ def _newer_version(row: dict, kept: dict) -> bool:
 
 
 GENE_BOOST = 0.06             # Proteins: the protein of a gene named in the query, above those mentioning it
+ONLY_MAX_S = 4.0              # how long a search for one record type may look for such records
+ONLY_STEP = 600               # candidates whose type is read at a time
 PREFERENCE_BOOST = 0.04       # Structures: per fact of the question the study meets (organism, method …)
 _NOT_PAPERS = {"ClinicalTrials", "Grants", "Structures", "GEO", "Proteins", "Patents"}
 
@@ -1576,13 +1579,14 @@ def rescore_with_float_query(query_float, codes) -> np.ndarray:
 
 def combined_search_orchestrator(
     query_packed, configs, top_k, start_date=None, end_date=None, use_high_quality=False,
-    query_float=None, query_text=None, exclude=None, structure_filter=None,
+    query_float=None, query_text=None, exclude=None, structure_filter=None, only=(),
 ):
     """
     Orchestrates search across all sources with live deduplication.
     `exclude`: (source, corpus_id) pairs left out before any row is fetched.
-    `structure_filter`: (method or None, max resolution or None, preferences), applied to Structures
-    only; studies meeting a preference (structure_query.Facts.preferences) move up.
+    `structure_filter`: (method or None, max resolution or None, preferences, required), applied to
+    Structures only; studies meeting a preference (structure_query.Facts.preferences) move up, those
+    missing a required one are left out. `only`: record_filter choices a record must meet.
 
     Optimisations vs. original:
     - Uses module-level ChunkedSearcher cache (no repeated metadata JSON reads / globs).
@@ -1596,7 +1600,7 @@ def combined_search_orchestrator(
         tuple(cfg.get("chunk_dir") for cfg in configs if cfg),
         top_k, start_date, end_date, bool(use_high_quality),
         tuple(sorted(identifier_tokens(query_text))) if query_text else (),
-        tuple(sorted(exclude)) if exclude else (), structure_filter,
+        tuple(sorted(exclude)) if exclude else (), structure_filter, tuple(only),
     )
     with _RESULT_CACHE_LOCK:
         cache_key += (_INDEX_GENERATION,)
@@ -1609,7 +1613,7 @@ def combined_search_orchestrator(
             return out
 
     result_df = _run_search(query_packed, configs, top_k, start_date, end_date,
-                            use_high_quality, query_float, query_text, exclude, structure_filter)
+                            use_high_quality, query_float, query_text, exclude, structure_filter, only)
 
     with _RESULT_CACHE_LOCK:
         if cache_key[-1] == _INDEX_GENERATION and not result_df.empty:
@@ -1751,8 +1755,39 @@ def _candidate_batches(candidates, batch_size, date_filter, searchers, screened=
         pending = pending[batch_size:]
 
 
+def _screen_by_type(candidates, only, searchers, pmc):
+    """
+    Yields, best first and ONLY_STEP at a time, the candidates that meet every choice in `only`
+    (record_filter), for ONLY_MAX_S at most. Reads just the few small columns the choices need.
+    """
+    possible = record_filter.sources(only)
+    candidates = [c for c in candidates if possible is None or c["source"] in possible]
+    give_up = time.perf_counter() + ONLY_MAX_S
+    for start in range(0, len(candidates), ONLY_STEP):
+        if time.perf_counter() > give_up:
+            return
+        step = candidates[start:start + ONLY_STEP]
+        by_source: dict = {}
+        for c in step:
+            by_source.setdefault(c["source"], []).append(c)
+        passed = set()
+        for name, subset in by_source.items():
+            try:
+                rows = _normalize_rows(searchers[name].fetch_rows(subset, columns=record_filter.COLUMNS), name)
+            except Exception as e:
+                LOGGER.error(f"Could not read record types of {name}: {e}")
+                continue
+            if rows.empty:
+                continue
+            if "free" in only and pmc is not None and "pmid" in rows:
+                found = pd.Series(pmc.lookup(rows["pmid"].tolist()), index=rows.index, dtype=object)
+                rows["pmcid"] = rows["pmcid"].where(rows["pmcid"].astype(str).str.startswith("PMC"), found) if "pmcid" in rows else found
+            passed.update((name, int(r["corpus_id"])) for r in rows.to_dict("records") if record_filter.meets(r, only))
+        yield [c for c in step if (c["source"], int(c["corpus_id"])) in passed]
+
+
 def _run_search(query_packed, configs, top_k, start_date, end_date, use_high_quality, query_float,
-                query_text=None, exclude=None, structure_filter=None):
+                query_text=None, exclude=None, structure_filter=None, only=()):
     """The uncached search behind combined_search_orchestrator."""
     tm = {"cache": 0}                     # stage timings (s), logged by search_api.run_search
     t_stage = time.perf_counter()
@@ -1806,10 +1841,13 @@ def _run_search(query_packed, configs, top_k, start_date, end_date, use_high_qua
                         c["score"], c["boost"] = e["score"], e["boost"]
                     c["matched_terms"] = e["matched_terms"]
         if filtered and candidates:
-            method, max_resolution, preferences = structure_filter
+            method, max_resolution, preferences, required = structure_filter
             if method or max_resolution:
                 ok = searcher.structures_match([c["corpus_id"] for c in candidates], method, max_resolution)
                 candidates = [c for c, keep in zip(candidates, ok) if keep]
+            if required and candidates:
+                met = searcher.structures_preferred([c["corpus_id"] for c in candidates], required)
+                candidates = [c for c, n in zip(candidates, met) if n == len(required)]
             if preferences and candidates:
                 for c, n in zip(candidates, searcher.structures_preferred([c["corpus_id"] for c in candidates], preferences)):
                     c["score"] += PREFERENCE_BOOST * int(n)
@@ -1871,9 +1909,13 @@ def _run_search(query_packed, configs, top_k, start_date, end_date, use_high_qua
 
     # --- 3. Batched fetch + filter + live dedup ---
     batch_size = max(50, top_k)
+    if only:
+        batches = (batch for kept in _screen_by_type(all_global_candidates, only, searchers, _pmc_index(configs))
+                   for batch in _candidate_batches(kept, batch_size, date_filter, searchers))
+    else:
+        batches = _candidate_batches(all_global_candidates, batch_size, date_filter, searchers, screened)
 
-    for batch_candidates in _candidate_batches(all_global_candidates, batch_size, date_filter, searchers,
-                                               screened):
+    for batch_candidates in batches:
         if len(final_valid_rows) >= top_k:
             break
         tm["batches"] += 1

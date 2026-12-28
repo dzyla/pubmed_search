@@ -212,6 +212,12 @@ def format_text(text):
     text = re.sub(r'[^\x20-\x7E]', '', text)
     return ' '.join(text.split())
 
+def publication_types(elem):
+    """All types of a record, "Journal Article; Review"; the first alone hides reviews and retractions."""
+    types = [format_text(t.text) for t in elem.findall('.//PublicationTypeList/PublicationType') if t.text and t.text.strip()]
+    return "; ".join(dict.fromkeys(types)) or None
+
+
 def article_doi(elem) -> str:
     """
     The article's own DOI. Not './/ArticleId' (that also matches the DOIs of
@@ -340,9 +346,7 @@ def efficient_process_xml_file(filename):
                     # Metadata
                     article_data['date'] = get_custom_publication_date(elem)
                     
-                    ptype = elem.find('.//PublicationType')
-                    if ptype is not None and ptype.text:
-                        article_data['type'] = format_text(ptype.text)
+                    article_data['type'] = publication_types(elem)
 
                     journal = elem.find('.//Journal/Title') or elem.find('.//MedlineTA')
                     if journal is not None and journal.text:

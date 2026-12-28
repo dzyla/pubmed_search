@@ -12,6 +12,8 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
+import record_filter
+
 SOURCES = ("PubMed", "BioRxiv", "MedRxiv", "arXiv", "ClinicalTrials", "Preprints", "Grants", "OpenAlex",
            "Structures", "GEO", "Proteins", "Patents")
 
@@ -20,15 +22,18 @@ INSTRUCTIONS = (
     "clinical trial registrations, grants, protein structures and datasets from PubMed, bioRxiv, "
     "medRxiv, arXiv, other preprint servers (Research Square, Preprints.org, ChemRxiv, "
     "PsyArXiv, ...), biology and medicine journals outside PubMed (via OpenAlex), "
-    "ClinicalTrials.gov, EU trials (CTIS), funders (NIH, NSF, European Commission, UKRI, SNSF), PDB/EMDB "
+    "ClinicalTrials.gov, funders (NIH, European Commission, UKRI, SNSF), PDB/EMDB "
     "structures (one result per study, listing its entries), NCBI GEO datasets, proteins (UniProt; "
-    "therapeutic antibodies from ChEMBL) and biomedical patents. Grants, Structures, GEO, Proteins "
+    "therapeutic antibodies from ChEMBL). Biomedical patents are being added: database_info lists what can "
+    "be searched now. Grants, Structures, GEO, Proteins "
     "and Patents are searched only when sources includes them. Describe what you are looking for in natural "
     "language (a sentence, a research question, or a pasted abstract); bare keyword "
-    "lists work worse. Each result has title, authors, date, journal, abstract, a "
+    "lists work worse. For a broad question, run several searches with different wording. Each result has title, authors, date, journal, abstract, a "
     "relevance score, links (DOI, PubMed, PDF) and labels such as Retracted, Review, "
     "Meta-analysis, RCT or Preprint; trials carry their phase and recruitment status. "
-    "Always surface the 'Retracted' label to the user."
+    "Results are the closest matches, not proof of relevance: read the abstract before relying on one. "
+    "Always surface the 'Retracted' label to the user; a missing label does not prove a paper was not retracted. "
+    "Follow up with find_similar, get_citations, or find_papers_like for a whole reference list."
 )
 
 
@@ -73,9 +78,10 @@ def build_mcp(search: SearchFn, stats: StatsFn, similar: SearchFn = None, max_to
         include_abstracts: bool = True,
         structure_method: Optional[Literal["X-ray", "Cryo-EM", "NMR"]] = None,
         max_resolution: Optional[float] = None,
+        only: Optional[list[str]] = None,
     ) -> dict[str, Any]:
         """
-        Semantic search for scientific papers.
+        Search papers, trials, structures, proteins, datasets and grants by meaning.
 
         Args:
             query: What you are looking for, in natural language (3-2000 characters).
@@ -89,10 +95,16 @@ def build_mcp(search: SearchFn, stats: StatsFn, similar: SearchFn = None, max_to
                 host, method and resolution are read from the query ("mouse antibody bound to X at 3 Å").
                 GEO = gene expression and other
                 functional genomics datasets. Proteins = what a protein does (UniProt), and therapeutic
-                antibodies. Patents = biomedical inventions, one result per patent family.
+                antibodies. Patents = biomedical inventions, one result per patent family
+                (only when database_info lists them).
             include_abstracts: Set false for a compact list (titles, links, labels only).
             structure_method: Structures only: "X-ray", "Cryo-EM" or "NMR".
             max_resolution: Structures only: best resolution at most this many Å.
+            only: Record types; every one given must apply. "free" (free full text); Proteins: "antibody"
+                (therapeutic antibodies), "structure" (with a known structure); Patents: "granted",
+                "application"; GEO: "expression-seq", "expression-array", "binding", "methylation",
+                "noncoding", "samples:20" (at least 20 samples); Grants: "nih", "eu", "ukri", "snsf".
+                Name the matching database in sources as well.
         """
         if not 3 <= len(query.strip()) <= 2000:
             raise ToolError("query must be 3-2000 characters")
@@ -112,6 +124,11 @@ def build_mcp(search: SearchFn, stats: StatsFn, similar: SearchFn = None, max_to
         filters = {k: v for k, v in (("structure_method", structure_method), ("max_resolution", max_resolution)) if v}
         if filters and "Structures" not in (sources or []):
             raise ToolError("structure_method and max_resolution need sources to include 'Structures'")
+        if only:
+            bad = [c for c in only if not record_filter.known(c)]
+            if bad:
+                raise ToolError(f"unknown value(s) in only: {bad}; choose from {list(record_filter.CHOICES)} or 'samples:N'")
+            filters["only"] = list(only)
         try:
             result = await search(query=query.strip(), top_k=top_k, start_date=start,
                                   end_date=end, sources=sources, **filters)

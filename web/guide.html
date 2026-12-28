@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API and MCP guide | Manuscript Search</title>
+<meta name="description" content="Search 50 million papers, trials, structures, proteins, datasets and grants by meaning from your own code or an AI assistant.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23B3275C'/%3E%3Ccircle cx='14' cy='14' r='6.5' fill='none' stroke='%23fff' stroke-width='3'/%3E%3Cpath d='M19 19l6 6' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/web/style.css">
+<script src="/web/guide.js" defer></script>
+</head>
+<body>
+<main class="guide">
+<div class="bar"><a class="brand" href="/">Manuscript Search</a><nav><a href="/signup">Get a free key</a></nav></div>
+
+<h1>Search from an AI assistant or your own code</h1>
+<p>Manuscript Search finds papers, preprints, clinical trials, protein structures, proteins, datasets<!--patents-->, patents<!--/patents--> and grants by what they are about, not by keywords. The same search works in two ways:</p>
+<ul>
+<li><b><a href="#mcp">MCP</a></b> lets an AI assistant, such as Claude, search for you while you talk to it.</li>
+<li><b><a href="#rest">REST API</a></b> is for your own scripts and programs.</li>
+</ul>
+
+<h2 id="key">Your key</h2>
+<p>You can try both without a key. A free key raises the daily limit; <a href="/signup">ask for one with your email address</a>.</p>
+<table>
+<tr><th>Access</th><th>Searches per day</th></tr>
+<tr><td>Without a key</td><td>{anon}</td></tr>
+<tr><td>Free key</td><td>{free}</td></tr>
+</table>
+<p>Days are counted in UTC. Each search returns up to 10 results. Checking which databases exist does not count.</p>
+
+<h2 id="mcp">Connect an AI assistant (MCP)</h2>
+<p>MCP is a standard way to give an AI assistant new tools. The address is <code>https://manuscript-search.org/mcp</code> (streamable HTTP). Replace <code>YOUR_KEY</code> with your key, or leave the header out to try it without one.</p>
+<h3>Claude Code</h3>
+<pre><code>claude mcp add --transport http manuscript-search \
+  https://manuscript-search.org/mcp \
+  --header "Authorization: Bearer YOUR_KEY"</code></pre>
+<h3>Cursor (<code>.cursor/mcp.json</code>)</h3>
+<pre><code>{
+  "mcpServers": {
+    "manuscript-search": {
+      "url": "https://manuscript-search.org/mcp",
+      "headers": { "Authorization": "Bearer YOUR_KEY" }
+    }
+  }
+}</code></pre>
+<h3>VS Code (<code>.vscode/mcp.json</code>)</h3>
+<pre><code>{
+  "servers": {
+    "manuscript-search": {
+      "type": "http",
+      "url": "https://manuscript-search.org/mcp",
+      "headers": { "Authorization": "Bearer YOUR_KEY" }
+    }
+  }
+}</code></pre>
+<h3>Assistants that only start local programs</h3>
+<p>Use the small bridge <code>mcp_stdio.py</code> from the <a href="https://github.com/dzyla/manuscript-search-app">source code</a>. It needs Python with the <code>mcp</code> and <code>httpx</code> packages.</p>
+<pre><code>{
+  "mcpServers": {
+    "manuscript-search": {
+      "command": "python",
+      "args": ["/path/to/mcp_stdio.py"],
+      "env": { "MSS_API_KEY": "YOUR_KEY" }
+    }
+  }
+}</code></pre>
+
+<h3>Then ask, for example</h3>
+<ul>
+<li>&ldquo;Find cryo-EM structures of mouse antibodies bound to influenza hemagglutinin, 3.5 &Aring; or better.&rdquo;</li>
+<li>&ldquo;What is known about TMEM175 in Parkinson's disease? Cite the papers and flag anything retracted.&rdquo;</li>
+<li>&ldquo;Here is my reference list. Which important papers since 2023 am I missing?&rdquo;</li>
+</ul>
+
+<h3>What the assistant can do</h3>
+<div class="scroll"><table>
+<tr><th>Tool</th><th>What it does</th></tr>
+<tr><td><code>search_papers</code></td><td>Search by meaning, with dates, databases and record types</td></tr>
+<tr><td><code>find_similar</code></td><td>More like 1 to 20 results</td></tr>
+<tr><td><code>find_papers_like</code></td><td>What is missing from a list of up to 500 papers, grouped by theme</td></tr>
+<tr><td><code>get_citations</code></td><td>Papers that cite a paper, or that it cites</td></tr>
+<tr><td><code>database_info</code></td><td>What can be searched, and when it was last updated</td></tr>
+</table></div>
+
+<h2 id="rest">Use it from code (REST)</h2>
+<pre><code>curl -X POST https://manuscript-search.org/search \
+  -H "X-API-Key: YOUR_KEY" -H "Content-Type: application/json" \
+  -d '{"query": "How do antibodies neutralize the measles virus?", "top_k": 5}'</code></pre>
+<pre><code>import requests
+
+r = requests.post(
+    "https://manuscript-search.org/search",
+    headers={"X-API-Key": "YOUR_KEY"},
+    json={"query": "antibody bound to influenza hemagglutinin",
+          "sources": ["Structures"], "max_resolution": 3.0,
+          "start_date": "1990-01-01"},
+    timeout=60)
+r.raise_for_status()
+for p in r.json()["results"]:
+    print(p["year"], p["title"], p["url"])</code></pre>
+
+<h3>Addresses</h3>
+<div class="scroll"><table>
+<tr><th>Address</th><th>What it does</th></tr>
+<tr><td><code>POST /search</code></td><td>Search by meaning</td></tr>
+<tr><td><code>POST /v1/similar</code></td><td>More like the results in <code>refs</code></td></tr>
+<tr><td><code>POST /v1/library</code></td><td>Papers like your library: <code>ids</code>, or the <code>text</code> of a BibTeX, RIS or PubMed export</td></tr>
+<tr><td><code>POST /v1/citations</code></td><td>Cited by, or references of, one paper</td></tr>
+<tr><td><code>GET /v1/stats</code></td><td>Databases, their size and last update</td></tr>
+</table></div>
+
+<h3>What you can send to <code>/search</code></h3>
+<div class="scroll"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>query</code></td><td>Your question, 3 to 2,000 characters. Full sentences work better than keywords.</td></tr>
+<tr><td><code>top_k</code></td><td>Number of results, 1 to 10</td></tr>
+<tr><td><code>start_date</code>, <code>end_date</code></td><td>For example <code>1990-01-01</code>. Either can be left out.</td></tr>
+<tr><td><code>sources</code></td><td>Databases to search, from the list below</td></tr>
+<tr><td><code>only</code></td><td>Record types, for example <code>["free"]</code> for free full text,<!--patents--> <code>["granted"]</code> for patents,<!--/patents--> <code>["antibody"]</code> for therapeutic antibodies, <code>["methylation", "samples:20"]</code> for datasets</td></tr>
+<tr><td><code>structure_method</code>, <code>max_resolution</code></td><td>Structures only: <code>X-ray</code>, <code>Cryo-EM</code> or <code>NMR</code>, and the resolution in &Aring;</td></tr>
+</table></div>
+
+<h3>Databases</h3>
+<p>Searched unless you choose others: <code>PubMed</code>, <code>BioRxiv</code>, <code>MedRxiv</code>, <code>arXiv</code>, <code>Preprints</code> (other preprint servers), <code>OpenAlex</code> (journals outside PubMed) and <code>ClinicalTrials</code>.</p>
+<p>Searched only when named in <code>sources</code>: <code>Structures</code> (PDB and EMDB), <code>Proteins</code> (UniProt, therapeutic antibodies), <code>GEO</code> (datasets)<!--patents-->, <code>Patents</code><!--/patents--> and <code>Grants</code>.</p>
+
+<h3>What you get back</h3>
+<p>Each result has a title, authors, journal, date, abstract, score, <code>url</code> and all <code>links</code>. <code>labels</code> says, for example, Preprint or Review, <code>retracted</code> is true for papers known to be retracted, and <code>ref</code> is the id to use in follow-up calls. The score orders the results of one search; do not compare it between searches.</p>
+
+<h3>When something goes wrong</h3>
+<div class="scroll"><table>
+<tr><th>Code</th><th>What to do</th></tr>
+<tr><td>401</td><td>The key is not valid. Check the header.</td></tr>
+<tr><td>422</td><td>A field is missing or wrong. The answer names it.</td></tr>
+<tr><td>429</td><td>The daily limit is used up. <code>Retry-After</code> gives the seconds until it resets.</td></tr>
+<tr><td>503</td><td>The server is busy. Wait as long as <code>Retry-After</code> says and try again.</td></tr>
+</table></div>
+<p>Every field is described in the <a href="/docs">interactive reference</a>, where you can also try calls.</p>
+
+<h2 id="limits">Good to know</h2>
+<ul>
+<li>The search reads titles and abstracts, not full texts.</li>
+<li>It returns the closest records, even if none truly answers the question. Read before you cite.</li>
+<li>Not every retraction is marked. Check important papers at the publisher.</li>
+</ul>
+</main>
+</body>
+</html>

@@ -312,3 +312,58 @@ def test_every_module_lists_the_same_sources_in_the_same_order():
     assert len(names) == len(config_loader.SOURCE_KEYS)
     assert tuple(names) == tuple(mcp_server.SOURCES) == tuple(search_logic._SOURCE_NAMES)
     assert set(names) == set(typing.get_args(search_api.SourceName))
+
+
+def test_record_types():
+    import record_filter as rf
+    assert rf.meets({"source": "Patents", "patent_id": "US-1-B2", "patent_numbers": "US-1-A1; US-1-B2"}, ["granted"])
+    assert not rf.meets({"source": "Patents", "patent_id": "US-1-A1", "patent_numbers": "US-1-A1"}, ["granted"])
+    geo = {"source": "GEO", "geo_id": "GSE1", "data_type": "Expression profiling by high throughput sequencing", "n_samples": 24}
+    assert rf.meets(geo, ["expression-seq", "samples:20"]) and not rf.meets(geo, ["samples:25"]) and not rf.meets(geo, ["binding"])
+    assert rf.meets({"journal": "UKRI (BBSRC)"}, ["ukri"]) and rf.meets({"protein_id": "CHEMBL1"}, ["antibody"])
+    assert rf.meets({"protein_id": "P1", "pdb_ids": "1ABC"}, ["structure"]) and not rf.meets({"protein_id": "P1", "pdb_ids": None}, ["structure"])
+    assert rf.meets({"source": "PubMed", "pmcid": "PMC1"}, ["free"]) and not rf.meets({"source": "PubMed"}, ["free"])
+    assert rf.known("samples:5") and not rf.known("samples:x") and not rf.known("__import__")
+    assert rf.sources(["review", "free"]) == {"PubMed", "OpenAlex"} and rf.sources(["free"]) is None and rf.sources(["samples:3"]) == {"GEO"}
+    assert set(rf._WHERE) | {"free"} == set(rf.CHOICES)
+
+
+def test_type_screening_keeps_order_and_reads_only_as_far_as_needed():
+    class Fake:
+        read = 0
+
+        def fetch_rows(self, cands, columns=None):
+            Fake.read += len(cands)
+            return pd.DataFrame([{"corpus_id": c["corpus_id"], "patent_id": "US-1", "patent_numbers": "US-1-B2" if c["corpus_id"] % 2 else "US-1-A1"} for c in reversed(cands)])
+    cands = [{"source": "Patents", "corpus_id": i, "score": 1 - i / 1e4} for i in range(3000)] + [{"source": "GEO", "corpus_id": 1, "score": 0}]
+    got = next(search_logic._screen_by_type(cands, ("granted",), {"Patents": Fake()}, None))
+    assert [c["corpus_id"] for c in got[:3]] == [1, 3, 5] and len(got) == 300 and Fake.read == 600
+
+
+def test_antibody_species_is_required_when_chosen(tmp_path, monkeypatch):
+    class Fake:
+        data_problem = None
+
+        def find_candidates_raw(self, *a, **k):
+            return [{"corpus_id": i, "score": 0.9 - i / 100} for i in range(4)]
+
+        def structures_preferred(self, gids, prefs):
+            assert prefs == (("antibody", "mouse"),)
+            return np.array([g % 2 for g in gids])
+
+        def fetch_rows(self, cands, columns=None):
+            return pd.DataFrame([{**c, "title": f"Study {c['corpus_id']}", "abstract": "x" * 90, "structure_id": str(c["corpus_id"])} for c in cands])
+    monkeypatch.setattr(search_logic, "get_or_create_searcher", lambda cfg: Fake())
+    i = search_logic._SOURCE_NAMES.index("Structures")
+    configs = [{"source_name": "Structures", "chunk_dir": "x"} if k == i else None for k in range(len(search_logic._SOURCE_NAMES))]
+    out = search_logic._run_search(np.zeros(48, np.uint8), configs, 10, None, None, True, None, "q", None, (None, None, (), (("antibody", "mouse"),)))
+    assert sorted(out["title"]) == ["Study 1", "Study 3"]
+
+
+def test_all_publication_types_are_kept():
+    import xml.etree.ElementTree as ET
+    import pubmed_download_parquet as pdp
+    xml = "<A><PublicationTypeList>{}</PublicationTypeList></A>"
+    many = xml.format("".join(f"<PublicationType UI='D'>{t}</PublicationType>" for t in ("Journal Article", "Review", "Retracted Publication")))
+    assert pdp.publication_types(ET.fromstring(many)) == "Journal Article; Review; Retracted Publication"
+    assert pdp.publication_types(ET.fromstring(xml.format(""))) is None
