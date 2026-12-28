@@ -10,7 +10,7 @@ or paste an abstract; papers are ranked by meaning, not keywords.
 
 ```
                         ┌──────────────────────────── server (CPU only) ────────────────────┐
- browser ──► nginx ──►  │ mss-ui      Streamlit (pbmss_app.py)  ── HTTP, internal key ──┐   │
+ browser ──► nginx ──►  │ mss-web     website (web_app.py, web/) ── HTTP, internal key ─┐   │
                 │       │                                                               ▼   │
  REST / agents ─┴────►  │ mss-backend search_api.py: BGE model + binary FAISS index     │   │
    /search /v1/*        │             REST /search /v1/search /v1/stats /health  ◄──────┘   │
@@ -36,7 +36,7 @@ pip install -r requirements.txt
 cp config_mss.example.yaml config_mss.yaml           # then point the paths at your data
 export MSS_INTERNAL_KEY=dev-key MSS_CONFIG_PATH=./config_mss.yaml
 python search_api.py                                   # backend on 127.0.0.1:8080
-MSS_INTERNAL_KEY=dev-key streamlit run pbmss_app.py   # UI on :8501
+MSS_INTERNAL_KEY=dev-key python web_app.py             # website on :8502
 python -m pytest tests/                                # no data or network needed
 ```
 
@@ -120,13 +120,13 @@ code. They are read from environment variables, or from `~/.config/mss/paths.env
 | `search_logic.py` | Chunked binary index, retrieval, rescoring, date screening, dedup, result cache |
 | `data_handler.py` | Parquet row fetching |
 | `embedder.py` | In-process BGE query encoder |
-| `web_app.py`, `web/` | The new page (plain JavaScript, thin client of the backend) at `/new`, and the API/MCP guide at `/developers`; run it with `MSS_INTERNAL_KEY=dev python web_app.py` (:8502) |
+| `web_app.py`, `web/` | The website (plain JavaScript, thin client of the backend), and the API/MCP guide at `/developers`; run it with `MSS_INTERNAL_KEY=dev python web_app.py` (:8502) |
 | `catalog.py`, `record_filter.py` | Names, colours and examples shared by both UIs; record-type filters (`only`) |
 | `mcp_server.py`, `mcp_stdio.py` | MCP tools; stdio bridge |
 | `paper_links.py` | Links and labels per paper (shared by UI and API) |
 | `identifiers.py`, `aux_index.py` | Exact identifiers (gene symbols, variants, trial ids) and paper ids (DOI, PMID) -> indexed rows |
 | `cite_graph.py` | Citation links from OpenAlex |
-| `pbmss_app.py`, `ui_components.py`, `ui_data.py`, `backend_client.py`, `.streamlit/` | Web UI |
+| `pbmss_app.py`, `ui_components.py`, `ui_data.py`, `backend_client.py`, `.streamlit/` | The former Streamlit UI, no longer served |
 | `ai_assistant.py` | Optional AI summary / chat with the user's own key: Google Gemini, Anthropic, OpenAI, OpenRouter, Groq, Mistral, DeepSeek |
 | `update_database/` | Ingestion scripts (download + embed on a GPU machine) |
 | `tools/rechunk_parquet.py` | Rewrite metadata parquet with small row groups |

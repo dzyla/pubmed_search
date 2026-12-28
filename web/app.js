@@ -69,7 +69,6 @@ function save(change) { try { localStorage.setItem(KEY, JSON.stringify({...prefs
 
 // ---------------------------------------------------------------- state
 const LINK_CHARS = 2000;                         // a longer question does not fit in a link; the browser history keeps all of it
-const HOME = location.pathname.startsWith("/new") ? "/new" : "/";       // where the server shows this page
 let cfg = {species: [], scopes: [], names: {}, colors: {}, styles: [], providers: [], not_papers: [], updated: {}, total: 0, kinds: ""};
 const blank = () => ({from: "", to: "", method: "", res: "", kind: "", samples: "", off: [], short: false, free: false});
 const simple = () => !!prefs().simple;
@@ -112,7 +111,7 @@ function address() {
     if (S.onmap) p.set("view", "map");
   }
   const s = p.toString();
-  return s ? HOME + "?" + s.replaceAll("%2C", ",").replaceAll("%3A", ":") : HOME;
+  return s ? "/?" + s.replaceAll("%2C", ",").replaceAll("%3A", ":") : "/";
 }
 const linked = q => q.slice(0, LINK_CHARS).replace(/[\uD800-\uDBFF]$/, "");          // never half a character
 function push(replace) {
@@ -377,7 +376,7 @@ function home() {
 
 function drawTop() {
   const input = h("input", {id: "q2", type: "search", enterkeyhint: "search", value: S.q, maxlength: 8000, placeholder: "Describe what you want to find"});
-  $(".top").replaceChildren(h("a", {href: HOME, class: "brand", onclick: goHome}, "Manuscript Search"),
+  $(".top").replaceChildren(h("a", {href: "/", class: "brand", onclick: goHome}, "Manuscript Search"),
     h("form", {class: "search", role: "search", onsubmit: e => { e.preventDefault(); input.blur(); search(input.value); }},
       h("label", {for: "q2", class: "sr"}, "Your question"), input, h("button", {type: "submit", class: "go", "aria-label": "Search"}, lens())), menu());
 }

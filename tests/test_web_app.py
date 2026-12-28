@@ -135,7 +135,6 @@ def test_guide_names_real_tools_addresses_and_limits(web):
     tools = {t.name for t in search_api.mcp._tool_manager.list_tools()}
     assert set(re.findall(r"<tr><td><code>(\w+)</code>", r.text.split("What the assistant can do")[1].split("</table>")[0])) == tools
     assert all((f"<code>{s}</code>" in r.text) == (s != "Patents") for s in mcp_server.SOURCES)      # not loaded here
-    assert web.get("/new").text == web.get("/").text
 
 
 def test_database_colours_are_readable_on_a_selected_result():

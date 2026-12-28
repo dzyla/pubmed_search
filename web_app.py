@@ -438,7 +438,6 @@ async def _headers(request: Request, call_next):
 
 
 @app.get("/")
-@app.get("/new")
 def page():
     return FileResponse(os.path.join(WEB, "index.html"), media_type="text/html", headers={"Cache-Control": "no-cache"})
 
