@@ -500,13 +500,14 @@ function paper(p) {
   const LINK = {DOI: "Open paper"}, paperlike = isPaper(p) || p.source === "Structures", lines = notable(p);
   if ((p.matched_terms || []).length) lines.push("Contains " + p.matched_terms.map(asTyped).join(", "));
   const names = p.show.authors || [];
+  const owner = ["Patents", "ClinicalTrials"].includes(p.source) && p.authors !== "N/A" ? p.authors : "";      // owners, or the sponsor
   const people = h("p", {class: names.length > 80 ? "people many" : "people", tabindex: names.length > 80 ? "0" : null},
     names.join(", "), p.show.whole ? "" : " and others (the stored list ends here)");
   const art = h("article", {},
     p.retracted ? h("p", {class: "warn"}, "This paper has been retracted.") : null,
     h("p", {class: "from"}, badge(p), h("strong", {class: paperlike && p.show.journal && p.source !== "ClinicalTrials" ? "journal" : null}, (paperlike ? p.show.journal : p.show.where) || (p.source === "Structures" ? p.show.where : cfg.names[p.source] || p.source)), h("span", {}, p.date ? day(p.date) : p.show.year)),
     h("h2", {}, p.show.title),
-    names.length ? people : null,
+    names.length ? people : owner ? h("p", {class: "people"}, owner) : null,
     lines.length ? h("p", {class: "facts"}, lines.join(", ")) : null,
     links.length ? h("div", {class: "links"}, links.map((l, i) => out(l.url, LINK[l.label] || l.label, i ? "also" : "btn main"))) : null,
     h("p", {class: "abstract"}, p.show.text ? ["Structures", "Proteins", "GEO"].includes(p.source) ? p.show.text : marked(p.show.text) : "No abstract is available for this record."),
