@@ -24,8 +24,8 @@ INSTRUCTIONS = (
     "PsyArXiv, ...), biology and medicine journals outside PubMed (via OpenAlex), "
     "ClinicalTrials.gov, funders (NIH, European Commission, UKRI, SNSF), PDB/EMDB "
     "structures (one result per study, listing its entries), NCBI GEO datasets, proteins (UniProt; "
-    "therapeutic antibodies from ChEMBL). Biomedical patents are being added: database_info lists what can "
-    "be searched now. Grants, Structures, GEO, Proteins "
+    "therapeutic antibodies from ChEMBL) and biomedical patents (SureChEMBL, one result per invention; most "
+    "newer ones have a title and topics but no abstract). Grants, Structures, GEO, Proteins "
     "and Patents are searched only when sources includes them. Describe what you are looking for in natural "
     "language (a sentence, a research question, or a pasted abstract); bare keyword "
     "lists work worse. For a broad question, run several searches with different wording. Each result has title, authors, date, journal, abstract, a "
@@ -95,8 +95,7 @@ def build_mcp(search: SearchFn, stats: StatsFn, similar: SearchFn = None, max_to
                 host, method and resolution are read from the query ("mouse antibody bound to X at 3 Å").
                 GEO = gene expression and other
                 functional genomics datasets. Proteins = what a protein does (UniProt), and therapeutic
-                antibodies. Patents = biomedical inventions, one result per patent family
-                (only when database_info lists them).
+                antibodies. Patents = biomedical inventions, one result per patent family.
             include_abstracts: Set false for a compact list (titles, links, labels only).
             structure_method: Structures only: "X-ray", "Cryo-EM" or "NMR".
             max_resolution: Structures only: best resolution at most this many Å.
